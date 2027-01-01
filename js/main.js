@@ -70,17 +70,46 @@
     scene.environment = currentEnvRT.texture;
   }
 
-  // Twin Playable Genshin-Style Heroes (Instant Hot-Swap!)
-  const heroBoy = window.ZPYG_CHAR.createStudentCharacter({ isGirl: false, isHero: true, backpack: true, castShadow: true });
-  const heroGirl = window.ZPYG_CHAR.createStudentCharacter({ isGirl: true, isHero: true, backpack: true, castShadow: true });
+  // 三位全新 CC0 二次元学院主角（一键热切换！）
+  const heroBoy  = window.ZPYG_CHAR.createStudentCharacter({ heroKey: 'boy',   isHero: true, castShadow: true });
+  const heroGirl = window.ZPYG_CHAR.createStudentCharacter({ heroKey: 'girlA', isHero: true, castShadow: true });
+  const heroVita = window.ZPYG_CHAR.createStudentCharacter({ heroKey: 'girlB', isHero: true, castShadow: true });
+  const heroes = [heroBoy, heroGirl, heroVita];
+  const heroNames = ['🧑‍🎓 清风少年', '👩‍🎓 明月学姐', '✨ 星瞳少女'];
   heroBoy.visible = true;
   heroGirl.visible = false;
-  scene.add(heroBoy, heroGirl);
+  heroVita.visible = false;
+  scene.add(heroBoy, heroGirl, heroVita);
 
   let playerMesh = heroBoy;
 
-  // Lightweight Anemo-style Sprint & Cheer Stardust Wind-Trail Particle Pool!
-  const trailCount = 48;
+  // 原神风冲刺与翻滚气浪冲击环（展开淡出特效）
+  const dashRingGeo = new THREE.RingGeometry(0.32, 0.52, 32);
+  const dashRingMat = new THREE.MeshBasicMaterial({
+    color: 0x7dd3fc,
+    transparent: true,
+    opacity: 0.0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  });
+  const dashRingMesh = new THREE.Mesh(dashRingGeo, dashRingMat);
+  dashRingMesh.visible = false;
+  scene.add(dashRingMesh);
+  let dashRingLife = 0;
+
+  function triggerDashRing(px, py, pz, dirX, dirZ, isRoll) {
+    dashRingMesh.position.set(px, py + (isRoll ? 0.62 : 0.92), pz);
+    dashRingMesh.lookAt(px + dirX, py + (isRoll ? 0.62 : 0.92), pz + dirZ);
+    dashRingMesh.scale.setScalar(0.55);
+    dashRingMat.color.setHex(isRoll ? 0x67e8f9 : 0xbae6fd);
+    dashRingMat.opacity = 0.78;
+    dashRingMesh.visible = true;
+    dashRingLife = 1.0;
+  }
+
+  // Lightweight Anemo-style Sprint, Dash, Roll & Cheer Stardust Wind-Trail Particle Pool!
+  const trailCount = 72;
   const trailPos = new Float32Array(trailCount * 3);
   const trailVel = new Float32Array(trailCount * 3);
   const trailLife = new Float32Array(trailCount);
@@ -122,7 +151,31 @@
     }
   }
 
+  function spawnDashBurst(px, py, pz, dirX, dirZ, isRoll) {
+    trailMat.color.setHex(isRoll ? 0x67e8f9 : 0xa5f3fc);
+    const count = isRoll ? 22 : 16;
+    for (let k = 0; k < count; k++) {
+      const ang = (k / count) * Math.PI * 2 + Math.random() * 0.2;
+      const rad = 0.28 + Math.random() * 0.36;
+      const h = (isRoll ? 0.35 : 0.65) + Math.random() * 0.72;
+      spawnTrailParticle(
+        px + Math.cos(ang) * rad, py + h, pz + Math.sin(ang) * rad,
+        -dirX * (2.2 + Math.random() * 2.2) + Math.cos(ang) * 1.35,
+        0.4 + Math.random() * 1.15,
+        -dirZ * (2.2 + Math.random() * 2.2) + Math.sin(ang) * 1.35
+      );
+    }
+    triggerDashRing(px, py, pz, dirX, dirZ, isRoll);
+  }
+
   function updateTrail(dt, active, isCheer, px, py, pz, pvx, pvz) {
+    if (dashRingLife > 0) {
+      dashRingLife = Math.max(0, dashRingLife - dt * 3.2);
+      const s = 0.55 + (1 - dashRingLife) * 2.35;
+      dashRingMesh.scale.setScalar(s);
+      dashRingMat.opacity = dashRingLife * 0.72;
+      if (dashRingLife <= 0) dashRingMesh.visible = false;
+    }
     if (active) {
       trailMat.color.setHex(isCheer ? 0xfef08a : 0xa5f3fc);
       trailEmitAccum += dt * (isCheer ? 36 : 28);
@@ -169,6 +222,7 @@
     viewMode: 'third',
     preferredView: 'third',
     preferredSpawn: 'north_gate',
+    heroIndex: 0,
     isGirlHero: false,
     hour: 10.5,
     snowing: false,
@@ -186,6 +240,15 @@
     lastStepHalf: 0,
     waveTimer: 0,
     cheerTimer: 0,
+    dashTimer: 0,
+    dashCooldown: 0,
+    dashDirX: 0,
+    dashDirZ: 1,
+    rollTimer: 0,
+    rollCooldown: 0,
+    rollDuration: 0.62,
+    rollDirX: 0,
+    rollDirZ: 1,
     isSitting: false,
     wasOnGround: true,
     checkedCount: 0,
@@ -414,19 +477,27 @@
     toggleWeatherMode('snow');
   }
 
-  // ===== Dual Hero Selection & Waving Greeting =====
-  function selectHero(isGirl, doWave = true) {
-    state.isGirlHero = !!isGirl;
-    heroBoy.visible = !state.isGirlHero;
-    heroGirl.visible = state.isGirlHero;
-    playerMesh = state.isGirlHero ? heroGirl : heroBoy;
+  // ===== Triple Hero Selection, Dash Burst, 360° Dodge Roll & Emotes =====
+  function selectHero(idxOrBool, doWave = true) {
+    let idx = 0;
+    if (typeof idxOrBool === 'boolean') idx = idxOrBool ? 1 : 0;
+    else idx = Math.max(0, Math.min(heroes.length - 1, Number(idxOrBool) || 0));
+
+    const prevRotY = playerMesh ? playerMesh.rotation.y : (Math.PI - 0.18);
+    state.heroIndex = idx;
+    state.isGirlHero = (idx !== 0);
+    heroes.forEach((h, i) => { h.visible = (i === idx); });
+    playerMesh = heroes[idx];
     playerMesh.position.copy(state.pos);
-    playerMesh.rotation.y = state.started ? playerMesh.rotation.y : (Math.PI - 0.16); // face homepage camera (-Z) gently!
+    playerMesh.rotation.y = state.started ? prevRotY : (Math.PI - 0.16);
     if (state.viewMode === 'first' && state.started) playerMesh.visible = false;
     else playerMesh.visible = true;
 
-    document.getElementById('hero-boy')?.classList.toggle('active', !state.isGirlHero);
-    document.getElementById('hero-girl')?.classList.toggle('active', state.isGirlHero);
+    heroes.forEach((_, i) => {
+      document.getElementById('hero-' + i)?.classList.toggle('active', i === idx);
+    });
+    document.getElementById('hero-boy')?.classList.toggle('active', idx === 0);
+    document.getElementById('hero-girl')?.classList.toggle('active', idx === 1);
     if (!state.started) {
       state.homeTargetYaw = 0;
       state.homeTargetDist = 3.05;
@@ -435,11 +506,67 @@
   }
 
   function swapHero() {
-    selectHero(!state.isGirlHero, true);
-    if (state.started) showBanner(state.isGirlHero ? '👩‍🎓 已切换：明月少女' : '🧑‍🎓 已切换：清风少年', '按 E 键挥手 · 按 R 键欢呼旋转');
+    const nextIdx = (state.heroIndex + 1) % heroes.length;
+    selectHero(nextIdx, true);
+    if (state.started) showBanner(`已切换：${heroNames[nextIdx]}`, '按 Shift/右键 原神冲刺 · 按 Q 360° 翻滚 · 按 E/R 挥手欢呼');
+  }
+
+  function getMoveOrFacingDir() {
+    const fX = -Math.sin(state.yaw), fZ = -Math.cos(state.yaw);
+    const rX =  Math.cos(state.yaw), rZ = -Math.sin(state.yaw);
+    let mf = 0, mr = 0;
+    if (keys['KeyW'] || keys['ArrowUp']) mf += 1;
+    if (keys['KeyS'] || keys['ArrowDown']) mf -= 1;
+    if (keys['KeyD'] || keys['ArrowRight']) mr += 1;
+    if (keys['KeyA'] || keys['ArrowLeft']) mr -= 1;
+    if (mf !== 0 || mr !== 0) {
+      const len = Math.hypot(mf, mr);
+      return { x: (fX * mf + rX * mr) / len, z: (fZ * mf + rZ * mr) / len };
+    }
+    // 没按方向键时：第三人称沿角色当前朝向，第一人称沿镜头朝向
+    if (state.viewMode === 'first') return { x: fX, z: fZ };
+    return { x: Math.sin(playerMesh.rotation.y), z: Math.cos(playerMesh.rotation.y) };
+  }
+
+  function triggerDash() {
+    if (!state.started || state.viewMode === 'drone' || state.dashCooldown > 0 || state.rollTimer > 0) return;
+    state.isSitting = false;
+    document.getElementById('btn-sit')?.classList.remove('active');
+    state.waveTimer = 0;
+    state.cheerTimer = 0;
+    const dir = getMoveOrFacingDir();
+    state.dashDirX = dir.x;
+    state.dashDirZ = dir.z;
+    state.dashTimer = 0.36;
+    state.dashCooldown = 0.62;
+    state.velX = dir.x * 17.5;
+    state.velZ = dir.z * 17.5;
+    playerMesh.rotation.y = Math.atan2(dir.x, dir.z);
+    spawnDashBurst(state.pos.x, state.pos.y, state.pos.z, dir.x, dir.z, false);
+    if (window.ZPYG_AUDIO && window.ZPYG_AUDIO.playDashWhoosh) window.ZPYG_AUDIO.playDashWhoosh(false);
+  }
+
+  function triggerRoll() {
+    if (!state.started || state.viewMode === 'drone' || state.rollCooldown > 0) return;
+    state.isSitting = false;
+    document.getElementById('btn-sit')?.classList.remove('active');
+    state.waveTimer = 0;
+    state.cheerTimer = 0;
+    state.dashTimer = 0;
+    const dir = getMoveOrFacingDir();
+    state.rollDirX = dir.x;
+    state.rollDirZ = dir.z;
+    state.rollTimer = state.rollDuration;
+    state.rollCooldown = 0.72;
+    state.velX = dir.x * 13.0;
+    state.velZ = dir.z * 13.0;
+    playerMesh.rotation.y = Math.atan2(dir.x, dir.z);
+    spawnDashBurst(state.pos.x, state.pos.y, state.pos.z, dir.x, dir.z, true);
+    if (window.ZPYG_AUDIO && window.ZPYG_AUDIO.playDashWhoosh) window.ZPYG_AUDIO.playDashWhoosh(true);
   }
 
   function triggerWave() {
+    if (state.rollTimer > 0) return;
     state.isSitting = false;
     document.getElementById('btn-sit')?.classList.remove('active');
     state.cheerTimer = 0;
@@ -447,6 +574,7 @@
   }
 
   function triggerCheer() {
+    if (state.rollTimer > 0) return;
     state.isSitting = false;
     document.getElementById('btn-sit')?.classList.remove('active');
     state.waveTimer = 0;
@@ -454,6 +582,7 @@
   }
 
   function toggleSit() {
+    if (state.rollTimer > 0) return;
     state.isSitting = !state.isSitting;
     if (state.isSitting) {
       state.waveTimer = 0;
@@ -499,9 +628,12 @@
     document.exitPointerLock?.();
     state.pos.set(uvToX(0.357), 0, uvToZ(0.132));
     state.velX = 0; state.velZ = 0; state.velY = 0;
-    heroBoy.position.copy(state.pos); heroGirl.position.copy(state.pos);
-    playerMesh = state.isGirlHero ? heroGirl : heroBoy;
-    heroBoy.visible = !state.isGirlHero; heroGirl.visible = state.isGirlHero;
+    state.dashTimer = 0; state.rollTimer = 0;
+    heroes.forEach((h, i) => {
+      h.position.copy(state.pos);
+      h.visible = (i === state.heroIndex);
+    });
+    playerMesh = heroes[state.heroIndex];
     playerMesh.rotation.y = Math.PI - 0.18;
     triggerWave();
   }
@@ -536,6 +668,7 @@
   let isDragging = false, lastMX = 0, lastMY = 0;
 
   window.addEventListener('keydown', (e) => {
+    const wasDown = !!keys[e.code];
     keys[e.code] = true;
     if (e.code === 'Escape' && state.started) { openHome(); return; }
     if (!state.started) return;
@@ -550,11 +683,18 @@
     else if (e.code === 'KeyE') triggerWave();
     else if (e.code === 'KeyR') triggerCheer();
     else if (e.code === 'KeyF') toggleSit();
+    else if (e.code === 'KeyQ' && state.viewMode !== 'drone' && !wasDown) triggerRoll();
+    else if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && state.viewMode !== 'drone' && !wasDown) triggerDash();
     else if (e.code === 'KeyH') togglePhotoMode();
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
+  renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
   renderer.domElement.addEventListener('mousedown', (e) => {
+    if (e.button === 2 && state.started && state.viewMode !== 'drone') {
+      triggerDash();
+      return;
+    }
     isDragging = true; lastMX = e.clientX; lastMY = e.clientY;
     if (state.started) state.droneTargetPos = null;
   });
@@ -613,8 +753,7 @@
     ['first', 'third', 'drone'].forEach((m) => {
       document.getElementById('btn-' + m)?.classList.toggle('active', m === mode);
     });
-    heroBoy.visible = (mode === 'third') && !state.isGirlHero;
-    heroGirl.visible = (mode === 'third') && state.isGirlHero;
+    heroes.forEach((h, i) => { h.visible = (mode === 'third') && (i === state.heroIndex); });
     if (mode === 'third') camInitDone = false;
     else if (mode === 'drone') {
       state.dronePos.set(state.pos.x, 200, state.pos.z + 185);
@@ -837,6 +976,10 @@
     for (const fn of W.updatables) fn(dt, elapsed);
     if (state.waveTimer > 0) state.waveTimer = Math.max(0, state.waveTimer - dt);
     if (state.cheerTimer > 0) state.cheerTimer = Math.max(0, state.cheerTimer - dt);
+    if (state.dashTimer > 0) state.dashTimer = Math.max(0, state.dashTimer - dt);
+    if (state.dashCooldown > 0) state.dashCooldown = Math.max(0, state.dashCooldown - dt);
+    if (state.rollTimer > 0) state.rollTimer = Math.max(0, state.rollTimer - dt);
+    if (state.rollCooldown > 0) state.rollCooldown = Math.max(0, state.rollCooldown - dt);
 
     // ===== CINEMATIC LIVE 3D HOMEPAGE STAGE (Right side frames Anime Hero + 360° Interactive Turntable!) =====
     if (!state.started) {
@@ -894,18 +1037,44 @@
         if (state.waveTimer > 0) state.waveTimer = 0;
         if (state.cheerTimer > 0) state.cheerTimer = 0;
       }
-      const running = !!(keys['ShiftLeft'] || keys['ShiftRight']);
-      const maxSpeed = running ? 14.5 : 6.5;
+      const running = !!(keys['ShiftLeft'] || keys['ShiftRight']) || state.dashTimer > 0;
+      const isRolling = state.rollTimer > 0;
       let tx = 0, tz = 0;
-      if (moveF !== 0 || moveR !== 0) {
-        const len = Math.hypot(moveF, moveR);
-        tx = ((forwardX * moveF + rightX * moveR) / len) * maxSpeed;
-        tz = ((forwardZ * moveF + rightZ * moveR) / len) * maxSpeed;
+
+      if (isRolling) {
+        // 360° 翻滚期间保持前冲动能，末段柔和减速无缝衔接疾跑或停步
+        const u = 1 - state.rollTimer / state.rollDuration;
+        const rollSpd = u < 0.72 ? 12.6 : (12.6 - (u - 0.72) / 0.28 * 6.8);
+        tx = state.rollDirX * rollSpd;
+        tz = state.rollDirZ * rollSpd;
+        state.velX += (tx - state.velX) * (1 - Math.exp(-18.0 * dt));
+        state.velZ += (tz - state.velZ) * (1 - Math.exp(-18.0 * dt));
+      } else if (state.dashTimer > 0) {
+        // 原神瞬时冲刺爆发：前 0.36s 高速破风前冲（支持微调方向）
+        const dashSpd = 17.5;
+        let dx = state.dashDirX, dz = state.dashDirZ;
+        if (moveF !== 0 || moveR !== 0) {
+          const len = Math.hypot(moveF, moveR);
+          dx = (forwardX * moveF + rightX * moveR) / len;
+          dz = (forwardZ * moveF + rightZ * moveR) / len;
+          state.dashDirX = dx; state.dashDirZ = dz;
+        }
+        tx = dx * dashSpd;
+        tz = dz * dashSpd;
+        state.velX += (tx - state.velX) * (1 - Math.exp(-16.0 * dt));
+        state.velZ += (tz - state.velZ) * (1 - Math.exp(-16.0 * dt));
+      } else {
+        const maxSpeed = running ? 14.5 : 6.5;
+        if (moveF !== 0 || moveR !== 0) {
+          const len = Math.hypot(moveF, moveR);
+          tx = ((forwardX * moveF + rightX * moveR) / len) * maxSpeed;
+          tz = ((forwardZ * moveF + rightZ * moveR) / len) * maxSpeed;
+        }
+        const isStopping = (tx === 0 && tz === 0);
+        const accel = 1 - Math.exp(-(isStopping ? 13.5 : 10.0) * dt);
+        state.velX += (tx - state.velX) * accel;
+        state.velZ += (tz - state.velZ) * accel;
       }
-      const isStopping = (tx === 0 && tz === 0);
-      const accel = 1 - Math.exp(-(isStopping ? 13.5 : 10.0) * dt);
-      state.velX += (tx - state.velX) * accel;
-      state.velZ += (tz - state.velZ) * accel;
 
       const horizSpeed = Math.hypot(state.velX, state.velZ);
       if (horizSpeed > 0.06) {
@@ -913,13 +1082,15 @@
         const rx = resolveCollisions(state.pos.x + state.velX * dt, state.pos.z, 0.82, state.pos.y);
         const rz = resolveCollisions(rx.x, state.pos.z + state.velZ * dt, 0.82, state.pos.y);
         state.pos.x = rz.x; state.pos.z = rz.z;
-        const runBlend = Math.max(0, Math.min(1, (horizSpeed - 6.0) / 8.0));
-        const strideLen = 1.65 + runBlend * 0.85;
-        state.walkPhase += (horizSpeed / strideLen) * Math.PI * 2 * dt;
-        const half = Math.floor(state.walkPhase / Math.PI);
-        if (half !== state.lastStepHalf && state.onGround && horizSpeed > 1.0) {
-          state.lastStepHalf = half;
-          if (window.ZPYG_AUDIO) window.ZPYG_AUDIO.playFootstep(running);
+        if (!isRolling) {
+          const runBlend = Math.max(0, Math.min(1, (horizSpeed - 6.0) / 8.0));
+          const strideLen = 1.65 + runBlend * 0.85;
+          state.walkPhase += (horizSpeed / strideLen) * Math.PI * 2 * dt;
+          const half = Math.floor(state.walkPhase / Math.PI);
+          if (half !== state.lastStepHalf && state.onGround && horizSpeed > 1.0) {
+            state.lastStepHalf = half;
+            if (window.ZPYG_AUDIO) window.ZPYG_AUDIO.playFootstep(running);
+          }
         }
       }
 
@@ -965,14 +1136,17 @@
       window.ZPYG_CHAR.animateStudent(playerMesh, dt, {
         phase: state.walkPhase, horizSpeed, isRunning: running,
         onGround: state.onGround, velY: state.velY, turnRate, elapsed,
-        waveTime: state.waveTimer, cheerTime: state.cheerTimer, isSitting: state.isSitting
+        waveTime: state.waveTimer, cheerTime: state.cheerTimer,
+        dashTime: state.dashTimer, rollTime: state.rollTimer, rollDuration: state.rollDuration,
+        isSitting: state.isSitting
       });
-      const emitTrail = (running && horizSpeed > 5.0) || !state.onGround || state.cheerTimer > 0;
+      const emitTrail = (running && horizSpeed > 5.0) || state.dashTimer > 0 || state.rollTimer > 0 || !state.onGround || state.cheerTimer > 0;
       updateTrail(dt, emitTrail, state.cheerTimer > 0, state.pos.x, state.pos.y, state.pos.z, state.velX, state.velZ);
 
-      // Dynamic Genshin-style sprint FOV widening (58° -> 63.5°) & follow-cam pull-back!
+      // Dynamic Genshin-style sprint / dash / roll FOV widening (58° -> 66.5°) & follow-cam pull-back!
       const sprintFovT = running ? Math.max(0, Math.min(1, (horizSpeed - 4.0) / 10.0)) : 0;
-      const targetFov = 58 + sprintFovT * 5.5;
+      const actionKick = (state.dashTimer > 0 ? 4.2 : 0) + (state.rollTimer > 0 ? 3.2 : 0);
+      const targetFov = 58 + sprintFovT * 5.2 + actionKick;
       if (Math.abs(camera.fov - targetFov) > 0.04) {
         camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-6.5 * dt));
         camera.updateProjectionMatrix();
@@ -1037,6 +1211,8 @@
   window.openHome = openHome;
   window.selectHero = selectHero;
   window.swapHero = swapHero;
+  window.triggerDash = triggerDash;
+  window.triggerRoll = triggerRoll;
   window.triggerWave = triggerWave;
   window.triggerCheer = triggerCheer;
   window.toggleSit = toggleSit;
@@ -1060,7 +1236,7 @@
   window.captureSnapshot = captureSnapshot;
   window.toggleCheckInPanel = toggleCheckInPanel;
   window.resetLockHelp = resetLockHelp;
-  window.ZPYG = { scene, camera, renderer, state, landmarks, checkInBeacons, setViewMode, setTimeMode, applyTimeOfDay, setWeatherMode, toggleWeatherMode, cycleWeatherMode, toggleSnow, setSnowEnabled, selectHero, swapHero, triggerWave, triggerCheer, toggleSit, openHome, toggleSatellite, togglePhotoMode, teleportTo, startExplore };
+  window.ZPYG = { scene, camera, renderer, state, landmarks, checkInBeacons, setViewMode, setTimeMode, applyTimeOfDay, setWeatherMode, toggleWeatherMode, cycleWeatherMode, toggleSnow, setSnowEnabled, selectHero, swapHero, triggerDash, triggerRoll, triggerWave, triggerCheer, toggleSit, openHome, toggleSatellite, togglePhotoMode, teleportTo, startExplore };
 
   animate();
 })();

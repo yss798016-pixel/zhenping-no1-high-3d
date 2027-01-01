@@ -241,6 +241,27 @@
     applyWeatherAudio(false);
   }
 
+  // 原神风冲刺与 360° 翻滚破风音效
+  function playDashWhoosh(isRoll = false) {
+    if (!enabled || !ctx || ctx.state !== 'running' || !noiseBuf) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = isRoll ? 1.5 : 1.1;
+    bp.frequency.setValueAtTime(isRoll ? 980 : 1420, now);
+    bp.frequency.exponentialRampToValueAtTime(isRoll ? 260 : 380, now + (isRoll ? 0.42 : 0.28));
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(isRoll ? 0.28 : 0.22, now + 0.035);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + (isRoll ? 0.46 : 0.30));
+
+    src.connect(bp); bp.connect(g); g.connect(masterGain);
+    src.start(now, Math.random() * 1.2, isRoll ? 0.5 : 0.34);
+  }
+
   window.ZPYG_AUDIO = {
     toggle,
     isEnabled: () => enabled,
@@ -248,6 +269,7 @@
     setWeather,
     playThunder,
     playFootstep,
+    playDashWhoosh,
     playCheckInChime
   };
 })();

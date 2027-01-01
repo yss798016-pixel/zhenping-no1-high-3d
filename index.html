@@ -112,11 +112,11 @@
   #home-panel .home-sub { font-size: 12px; color: #cbd5e1; margin-top: 5px; line-height: 1.5; margin-bottom: 16px; }
 
   .home-sec-label { font-size: 11px; font-weight: 700; color: #94a3b8; letter-spacing: 0.8px; margin: 12px 0 6px; display: flex; align-items: center; justify-content: space-between; }
-  .hero-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .hero-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
   .hero-card {
     background: rgba(255, 255, 255, 0.07);
     border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 11px; padding: 9px 10px; text-align: left; cursor: pointer; color: #f1f5f9;
+    border-radius: 11px; padding: 8px 7px; text-align: center; cursor: pointer; color: #f1f5f9;
     transition: all 0.18s ease; font-family: inherit;
   }
   .hero-card:hover { background: rgba(56, 189, 248, 0.22); border-color: rgba(125, 211, 252, 0.65); }
@@ -182,7 +182,7 @@
 <button id="photo-exit" onclick="togglePhotoMode()">📷 退出拍照模式 (H)</button>
 
 <div id="hud-title" class="hud-card hud-hideable hud-ingame">
-  <h1><span class="dot"></span>镇平县第一高级中学<span class="ver">v29 真动捕校服·精装三号楼版</span></h1>
+  <h1><span class="dot"></span>镇平县第一高级中学<span class="ver">v30 原神冲刺翻滚·新主角版</span></h1>
   <p>2025.09 卫星影像 + 实景照片 1:1 精修 · 求有知健体 达喻事明理</p>
   <div class="title-actions">
     <button id="home-mini-btn" onclick="openHome()" title="返回动态选角主页">🏠 主页</button>
@@ -213,7 +213,7 @@
 </div>
 
 <div id="hud-help" class="hud-card hud-hideable hud-ingame">
-  <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 行走 &nbsp; <kbd>Shift</kbd> 疾跑 &nbsp; <kbd>Space</kbd> 跳跃 &nbsp; <kbd>E</kbd> 挥手 &nbsp; <kbd>R</kbd> 欢呼 &nbsp; <kbd>F</kbd> 坐下 &nbsp; <kbd>C</kbd> 换角<br/>
+  <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 行走 &nbsp; <kbd>Shift</kbd>/右键 冲刺 &nbsp; <kbd>Q</kbd> 360°翻滚 &nbsp; <kbd>Space</kbd> 跳 &nbsp; <kbd>E</kbd> 挥手 &nbsp; <kbd>R</kbd> 欢呼 &nbsp; <kbd>F</kbd> 坐下 &nbsp; <kbd>C</kbd> 换角<br/>
   拖动旋转 &nbsp; 滚轮缩放 &nbsp; <kbd>V</kbd> 视角 &nbsp; <kbd>N</kbd> 切换天气 &nbsp; <kbd>H</kbd> 拍照
 </div>
 
@@ -225,6 +225,8 @@
     <button class="btn" id="btn-drone" onclick="setViewMode('drone')">航拍俯瞰</button>
     <span class="sep"></span>
     <button class="btn" id="btn-hero" onclick="swapHero()">🎭 换角</button>
+    <button class="btn" id="btn-dash" onclick="triggerDash()">💨 冲刺</button>
+    <button class="btn" id="btn-roll" onclick="triggerRoll()">🌀 翻滚</button>
     <button class="btn" id="btn-wave" onclick="triggerWave()">👋 挥手</button>
     <button class="btn" id="btn-cheer" onclick="triggerCheer()">✨ 欢呼</button>
     <button class="btn" id="btn-sit" onclick="toggleSit()">🪑 坐下</button>
@@ -254,20 +256,24 @@
   <div id="home-panel">
     <div class="home-badge-row">
       <span class="home-motto">求有知健体 · 达喻事明理</span>
-      <span class="home-ver">v29 真动捕校服·精装三号楼版</span>
+      <span class="home-ver">v30 原神冲刺翻滚·新主角版</span>
     </div>
     <h2>镇平县第一高级中学<br/>3D 开放校园</h2>
-    <p class="home-sub">实时动态实景校园 · 左侧自选二次元主角与天时天气，右侧即刻预览北门广场实况！</p>
+    <p class="home-sub">全新 3 套高精度二次元学院主角 + 原神瞬时冲刺与 360° 翻滚动作系统！</p>
 
-    <div class="home-sec-label"><span>选择漫游主角</span><span style="color:#7dd3fc">可随时按 C 切换</span></div>
+    <div class="home-sec-label"><span>选择漫游主角（3 位全新精模）</span><span style="color:#7dd3fc">可随时按 C 切换</span></div>
     <div class="hero-grid">
-      <button class="hero-card active" id="hero-boy" onclick="selectHero(false)">
+      <button class="hero-card active" id="hero-0" onclick="selectHero(0)">
         <span class="hc-title">🧑‍🎓 清风少年</span>
-        <span class="hc-sub">VRoid 真骨骼 · 完整表情与发丝物理</span>
+        <span class="hc-sub">蓝白学院西装</span>
       </button>
-      <button class="hero-card" id="hero-girl" onclick="selectHero(true)">
-        <span class="hc-title">👩‍🎓 明月少女</span>
-        <span class="hc-sub">VRoid 真骨骼 · 灵动眨眼与自然步态</span>
+      <button class="hero-card" id="hero-1" onclick="selectHero(1)">
+        <span class="hc-title">👩‍🎓 明月学姐</span>
+        <span class="hc-sub">长发学生会长</span>
+      </button>
+      <button class="hero-card" id="hero-2" onclick="selectHero(2)">
+        <span class="hc-title">✨ 星瞳少女</span>
+        <span class="hc-sub">白发异瞳萌妹</span>
       </button>
     </div>
 
@@ -297,7 +303,7 @@
     </div>
 
     <button id="start-btn" onclick="startExplore()">踏入校园 · 开始漫游</button>
-    <div class="home-footer-hint">WASD 移动 · Shift 疾跑 · Space 跳跃 · E 挥手 · R 欢呼 · F 坐下 · N 切天气 · H 拍照</div>
+    <div class="home-footer-hint">WASD 移动 · Shift/右键 冲刺 · Q 360°翻滚 · Space 跳 · E 挥手 · R 欢呼 · C 换角</div>
   </div>
 </div>
 <div id="home-orbit-hint">🖱️ 拖动右侧画面 360° 欣赏主角 · 滚轮缩放特写</div>
@@ -311,6 +317,6 @@
   }
 }
 </script>
-<script type="module" src="./js/boot.js?v=29"></script>
+<script type="module" src="./js/boot.js?v=30b"></script>
 </body>
 </html>
