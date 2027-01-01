@@ -1422,12 +1422,17 @@
       const floors = 4;         // 图 1/3/4 实拍均为 4 层教学楼
       const totalH = baseFloorY + floorH * floors; // 13.76m
 
-      // 材质库
+      // 材质库（全部升级为 1K 锐利贴图 + 凹凸法线贴图，彻底消除模糊纯色感！）
       const peachWallMat = new THREE.MeshStandardMaterial({
-        color: 0xd8a898, normalMap: masonryPinkBundle.normalMap, normalScale: new THREE.Vector2(0.75, 0.75), roughness: 0.78
+        map: masonryPinkBundle.map, normalMap: masonryPinkBundle.normalMap, normalScale: new THREE.Vector2(1.2, 1.2),
+        roughnessMap: masonryPinkBundle.roughnessMap, roughness: 0.92
       });
       const pinkTileMat = new THREE.MeshStandardMaterial({
-        map: T.createPinkTileWallTexture(5, 2), roughness: 0.58
+        map: T.createPinkTileWallTexture(5, 2),
+        normalMap: T.createPinkTileNormalMap(5, 2),
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughness: 0.46,
+        metalness: 0.04
       });
       const dadoGreenMat = new THREE.MeshStandardMaterial({ color: 0x7d9288, roughness: 0.65 }); // 图1走廊下半墙裙
       const terrazzoMat = new THREE.MeshStandardMaterial({
@@ -1744,7 +1749,16 @@
         const redPipeMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.4, metalness: 0.4 });
         const bookStackMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 });
 
-        // 走廊复习小课桌辅助函数（图 1 & 图 4 灵魂细节：木面铁腿桌 + 书摞 + 紫色保温杯/深蓝书包）
+        const smartboardMat = new THREE.MeshStandardMaterial({ map: T.createSmartboardScreenTexture(), roughness: 0.22, emissive: new THREE.Color(0x0b2239), emissiveIntensity: 0.35 });
+        const backPosterMat = new THREE.MeshStandardMaterial({ map: T.createClassBackPosterTexture(), roughness: 0.48 });
+        const stainlessMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.25, metalness: 0.82 });
+        const stoneBaseMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.75 });
+        const textbookBlueMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.65 });
+        const textbookGreenMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.65 });
+        const textbookYellowMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.65 });
+        const firePipeMat = redPipeMat;
+
+        // 走廊复习小课桌辅助函数（图 1 & 图 4 灵魂细节：木面铁腿桌 + 彩色书摞 + 紫色保温杯/深蓝书包）
         function addCorridorStudyDesk(dx, fy, dz, hasBag = false) {
           const dg = new THREE.Group();
           dg.position.set(dx, fy, dz);
@@ -1777,18 +1791,40 @@
           const fy = baseFloorY + fl * floorH;
           const ceilY = fy + floorH;
 
-          // A. 走廊暗绿水磨石楼板（lx ∈ [-22.0, +7.8], lz ∈ [14.0, 16.8]）
+          // A. 走廊暗绿水磨石楼板 + 金属踢脚线 + 石材柱脚防撞墩
           makeBox(sW, 0.18, corrW, terrazzoMat, sCX, fy - 0.09, corrCZ, b3Grp, true, true);
-          // 走廊天花板底面 + 吸顶长条暖光灯 + 图 1 头顶金属桥架与红色消防管道！
+          makeBox(sW, 0.12, 0.04, stoneBaseMat, sCX, fy + 0.06, roomMinZ - 0.11, b3Grp, false, false);
+          for (let i = 0; i <= 6; i++) {
+            const px = sMinX + (i / 6) * sW;
+            makeBox(0.44, 0.22, 0.44, stoneBaseMat, px, fy + 0.11, corrMinZ + 0.18, b3Grp, false, false);
+          }
+
+          // 走廊天花板底面 + 吸顶长条暖光灯 + 吊杆金属桥架 + 并排红消防管卡箍阀门
           makeBox(sW, 0.14, corrW, interiorWhiteMat, sCX, ceilY - 0.07, corrCZ, b3Grp, false, true);
-          makeBox(sW - 1.2, 0.05, 0.34, railBarMat, sCX, ceilY - 0.30, corrMinZ + 0.58, b3Grp, false, false); // 电缆桥架
-          const firePipe = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, sW - 1.2, 10), redPipeMat);
+          makeBox(sW - 1.2, 0.05, 0.34, railBarMat, sCX, ceilY - 0.30, corrMinZ + 0.58, b3Grp, false, false);
+          const firePipe = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, sW - 1.2, 10), firePipeMat);
           firePipe.rotation.z = Math.PI / 2;
           firePipe.position.set(sCX, ceilY - 0.30, corrMinZ + 0.88);
           b3Grp.add(firePipe);
           for (let lx = -19.5; lx <= 5.5; lx += 5.0) {
             makeBox(1.15, 0.06, 0.32, corridorLightMat, lx, ceilY - 0.16, corrCZ + 0.15, b3Grp, false, false);
+            // 桥架吊杆与消防管红色固定卡箍
+            makeBox(0.03, 0.22, 0.52, railBarMat, lx + 1.5, ceilY - 0.20, corrMinZ + 0.72, b3Grp, false, false);
           }
+
+          // 走廊丰富校园实景设施：红色立体消防栓箱 + 智能不锈钢温水饮水机 + 双色分类垃圾桶 + 壁挂广播音箱！
+          // 1) 红色消防栓箱（带透明玻璃小窗与白色水带盘，贴在东墙旁走廊）
+          makeBox(0.72, 0.96, 0.18, redPipeMat, sMaxX - 0.22, fy + 1.22, corrMinZ + 0.75, b3Grp, true, false);
+          makeBox(0.56, 0.76, 0.04, clearWinGlassMat, sMaxX - 0.30, fy + 1.22, corrMinZ + 0.75, b3Grp, false, false);
+          makeBox(0.05, 0.16, 0.05, stainlessMat, sMaxX - 0.32, fy + 1.22, corrMinZ + 0.96, b3Grp, false, false);
+          // 2) 不锈钢校园智能温水饮水机（带双接水龙头与蓝光显示屏，放在楼梯西侧隔墙旁）
+          makeBox(0.62, 1.32, 0.42, stainlessMat, 1.48, fy + 0.66, roomMinZ - 0.24, b3Grp, true, true);
+          makeBox(0.52, 0.28, 0.04, tvScreenMat, 1.48, fy + 1.05, roomMinZ - 0.46, b3Grp, false, false);
+          makeBox(0.56, 0.08, 0.24, deskLegMat, 1.48, fy + 0.72, roomMinZ - 0.48, b3Grp, false, false);
+          // 3) 走廊蓝绿双色分类垃圾桶 + 壁挂广播音箱
+          makeBox(0.32, 0.64, 0.30, blueBoxMat, -9.75, fy + 0.32, corrMinZ + 0.36, b3Grp, true, false);
+          makeBox(0.32, 0.64, 0.30, dadoGreenMat, -9.38, fy + 0.32, corrMinZ + 0.36, b3Grp, true, false);
+          makeBox(0.24, 0.32, 0.16, blackIronMat, -4.5, fy + 2.65, roomMinZ - 0.14, b3Grp, false, false);
 
           // 走廊东端墙面挂图 4 同款红底白字「1 F / 2 F / 3 F / 4 F」楼层牌！
           const fSign = new THREE.Mesh(
@@ -2070,18 +2106,33 @@
             }
 
             // F. 教室内部全精装建模（1F & 2F 全套精装可自由走入听课；3F & 4F 装黑板与灯管供窗外观赏）
-            // 东墙内侧白墙面 + 深墨绿手写导数大黑板
+            // 东墙内侧白墙面 + 深墨绿手写导数大黑板（与东北侧多媒体一体机错开留白，零重叠！）
             makeBox(0.16, floorH, roomD, interiorWhiteMat, rc.rMaxX - 0.08, fy + floorH / 2, roomCZ);
-            const bb = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.38), blackboardMat);
+            const bb = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.38), blackboardMat);
             bb.rotation.y = -Math.PI / 2;
-            bb.position.set(rc.rMaxX - 0.18, fy + 1.72, roomCZ);
+            bb.position.set(rc.rMaxX - 0.18, fy + 1.72, roomCZ + 0.55);
             b3Grp.add(bb);
 
             if (rc.fullInterior) {
-              // 讲台木地台 + 讲桌
-              makeBox(1.15, 0.18, 4.6, woodHandrailMat, rc.rMaxX - 0.72, fy + 0.09, roomCZ);
-              makeBox(0.68, 0.92, 1.15, woodHandrailMat, rc.rMaxX - 0.95, fy + 0.64, roomCZ);
-              addLBox(rc.rMaxX - 1.32, rc.rMaxX - 0.58, roomCZ - 0.62, roomCZ + 0.62, fy, fy + 1.2);
+              // 讲台木地台 + 讲桌 + 86寸壁挂多媒体触控一体机 + 粉笔盒/黑板擦/讲台麦克风！
+              makeBox(1.15, 0.18, 4.6, woodHandrailMat, rc.rMaxX - 0.72, fy + 0.09, roomCZ + 0.35);
+              makeBox(0.68, 0.92, 1.15, woodHandrailMat, rc.rMaxX - 0.95, fy + 0.64, roomCZ + 0.35);
+              addLBox(rc.rMaxX - 1.32, rc.rMaxX - 0.58, roomCZ - 0.27, roomCZ + 0.97, fy, fy + 1.2);
+              // 讲台粉笔盒、木质黑板擦与麦克风
+              makeBox(0.18, 0.06, 0.12, textbookYellowMat, rc.rMaxX - 0.92, fy + 1.13, roomCZ + 0.07, b3Grp, false, false);
+              makeBox(0.14, 0.04, 0.06, woodHandrailMat, rc.rMaxX - 0.88, fy + 1.12, roomCZ + 0.47, b3Grp, false, false);
+              makeBox(0.03, 0.28, 0.03, blackIronMat, rc.rMaxX - 1.05, fy + 1.24, roomCZ + 0.67, b3Grp, false, false);
+              // 讲台东北侧壁挂 86 寸高三数学多媒体一体机屏幕（独立置于黑板左侧，完美错开！）
+              makeBox(0.08, 1.08, 1.78, blackIronMat, rc.rMaxX - 0.18, fy + 1.72, roomMinZ + 1.22, b3Grp, false, false);
+              const sb = new THREE.Mesh(new THREE.PlaneGeometry(1.66, 0.96), smartboardMat);
+              sb.rotation.y = -Math.PI / 2;
+              sb.position.set(rc.rMaxX - 0.23, fy + 1.72, roomMinZ + 1.22);
+              b3Grp.add(sb);
+              // 教室西侧后墙「拼搏百日 · 决胜高考」励志文化墙大海报
+              const bp = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.75), backPosterMat);
+              bp.rotation.y = Math.PI / 2;
+              bp.position.set(rc.rMinX + 0.14, fy + 1.75, roomCZ);
+              b3Grp.add(bp);
 
               // 天花板 4 盏吸顶日光灯盘 + 2 台实时缓慢旋转的白色三叶吊扇（图 1 教室实拍细节！）
               for (let li = 0; li < 4; li++) {
@@ -2118,9 +2169,15 @@
                   makeBox(0.44, 0.14, 0.90, deskLegMat, dx - 0.02, fy + 0.64, dz, b3Grp, false, false);
                   makeBox(0.04, 0.72, 0.04, deskLegMat, dx + 0.21, fy + 0.36, dz - 0.43, b3Grp, false, false);
                   makeBox(0.04, 0.72, 0.04, deskLegMat, dx + 0.21, fy + 0.36, dz + 0.43, b3Grp, false, false);
-                  // 高三课桌上的书摞（错落有致）
+                  // 高三课桌上的彩色学科书本摞、笔筒与水杯（丰富真实高三学习气息！）
+                  const bookMats = [textbookBlueMat, textbookGreenMat, textbookYellowMat, bookStackMat];
+                  makeBox(0.24, 0.04, 0.18, bookMats[(ri + ci) % 4], dx + 0.06, fy + 0.78, dz - 0.24, b3Grp, false, false);
+                  makeBox(0.22, 0.04, 0.17, bookMats[(ri + ci + 1) % 4], dx + 0.07, fy + 0.82, dz - 0.23, b3Grp, false, false);
                   if ((ri + ci) % 2 === 0) {
-                    makeBox(0.24, 0.16, 0.20, bookStackMat, dx + 0.08, fy + 0.84, dz - 0.26, b3Grp, false, false);
+                    makeBox(0.21, 0.05, 0.16, bookStackMat, dx + 0.06, fy + 0.865, dz - 0.24, b3Grp, false, false);
+                    makeBox(0.06, 0.11, 0.06, purpleCupMat, dx + 0.12, fy + 0.815, dz + 0.28, b3Grp, false, false);
+                  } else {
+                    makeBox(0.06, 0.09, 0.06, blueBoxMat, dx + 0.12, fy + 0.805, dz + 0.26, b3Grp, false, false);
                   }
                   // 课椅（在课桌西侧 -X 0.44m）
                   makeBox(0.36, 0.035, 0.82, woodHandrailMat, dx - 0.44, fy + 0.44, dz, b3Grp, false, true);

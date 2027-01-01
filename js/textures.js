@@ -2767,9 +2767,9 @@
     return tex;
   }
 
-  // 图 1 走廊同款暖粉色长条瓷砖墙面贴图（可平铺）
+  // 图 1 走廊同款超清 1K 暖粉色长条瓷砖墙面+法线凹凸套装（彻底告别模糊纯色墙！）
   function createPinkTileWallTexture(repX = 6, repY = 2) {
-    const w = 512, h = 512;
+    const w = 1024, h = 1024;
     const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h;
     const ctx = cvs.getContext('2d');
     ctx.fillStyle = '#d9a79c'; ctx.fillRect(0, 0, w, h);
@@ -2778,36 +2778,112 @@
     const rng = makeRng(315);
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        const v = (rng() - 0.5) * 10;
-        ctx.fillStyle = `rgb(${218 + v}, ${167 + v}, ${156 + v})`;
-        ctx.fillRect(c * tw + 2, r * th + 2, tw - 4, th - 4);
+        const v = (rng() - 0.5) * 12;
+        const g = ctx.createLinearGradient(c * tw, r * th, c * tw, (r + 1) * th);
+        g.addColorStop(0, `rgb(${224 + v}, ${173 + v}, ${162 + v})`);
+        g.addColorStop(1, `rgb(${210 + v}, ${158 + v}, ${147 + v})`);
+        ctx.fillStyle = g;
+        ctx.fillRect(c * tw + 4, r * th + 4, tw - 8, th - 8);
       }
     }
-    ctx.strokeStyle = 'rgba(135,96,88,0.55)';
-    ctx.lineWidth = 3;
+    addNoise(ctx, w, h, 8000, 0.025, 2, makeRng(317));
+    ctx.strokeStyle = 'rgba(118,78,70,0.68)';
+    ctx.lineWidth = 5;
     for (let r = 0; r <= rows; r++) { ctx.beginPath(); ctx.moveTo(0, r * th); ctx.lineTo(w, r * th); ctx.stroke(); }
     for (let c = 0; c <= cols; c++) { ctx.beginPath(); ctx.moveTo(c * tw, 0); ctx.lineTo(c * tw, h); ctx.stroke(); }
     return setupTex(cvs, repX, repY, true);
   }
 
-  // 图 1 / 图 2 / 图 4 走廊与楼梯间同款暗绿色水磨石地面贴图（可平铺）
-  function createGreenTerrazzoTexture(repX = 8, repY = 2) {
+  function createPinkTileNormalMap(repX = 6, repY = 2) {
     const w = 512, h = 512;
     const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h;
     const ctx = cvs.getContext('2d');
-    ctx.fillStyle = '#5f766c'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgb(128,128,255)'; ctx.fillRect(0, 0, w, h);
+    const cols = 4, rows = 8;
+    const tw = w / cols, th = h / rows;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        // 砖缝凹陷边缘法线（上亮下暗、左亮右暗）
+        ctx.fillStyle = 'rgb(128,195,245)'; ctx.fillRect(c * tw + 2, r * th + 2, tw - 4, 3);
+        ctx.fillStyle = 'rgb(128,65,245)';  ctx.fillRect(c * tw + 2, (r + 1) * th - 5, tw - 4, 3);
+        ctx.fillStyle = 'rgb(65,128,245)';  ctx.fillRect(c * tw + 2, r * th + 2, 3, th - 4);
+        ctx.fillStyle = 'rgb(195,128,245)'; ctx.fillRect((c + 1) * tw - 5, r * th + 2, 3, th - 4);
+      }
+    }
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repX, repY);
+    tex.anisotropy = maxAniso;
+    return tex;
+  }
+
+  // 图 1 / 图 2 / 图 4 走廊与楼梯间同款超清 1K 暗绿色水磨石地面贴图
+  function createGreenTerrazzoTexture(repX = 8, repY = 2) {
+    const w = 1024, h = 1024;
+    const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h;
+    const ctx = cvs.getContext('2d');
+    ctx.fillStyle = '#5c7469'; ctx.fillRect(0, 0, w, h);
     const rng = makeRng(419);
-    for (let i = 0; i < 2400; i++) {
-      const x = rng() * w, y = rng() * h, s = 1.5 + rng() * 3.5;
-      ctx.fillStyle = rng() > 0.45 ? 'rgba(226,236,230,0.34)' : 'rgba(42,56,50,0.34)';
+    for (let i = 0; i < 6500; i++) {
+      const x = rng() * w, y = rng() * h, s = 2.0 + rng() * 5.0;
+      ctx.fillStyle = rng() > 0.45 ? 'rgba(228,238,232,0.36)' : 'rgba(38,52,46,0.36)';
       ctx.fillRect(x, y, s, s);
     }
-    // 水磨石分格铜条/暗缝
-    ctx.strokeStyle = 'rgba(210,225,216,0.28)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(2, 2, w - 4, h - 4);
+    // 水磨石亮铜嵌条分格线
+    ctx.strokeStyle = 'rgba(218,204,162,0.48)';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
     ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
     return setupTex(cvs, repX, repY, true);
+  }
+
+  // 高三教室多媒体触控一体机高清课件屏幕贴图
+  function createSmartboardScreenTexture() {
+    const w = 1024, h = 576;
+    const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h;
+    const ctx = cvs.getContext('2d');
+    const bg = ctx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, '#0f2744'); bg.addColorStop(1, '#1e3a5f');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#facc15'; ctx.font = 'bold 34px "Microsoft YaHei", sans-serif';
+    ctx.fillText('2026届高三二部15班 · 数学一轮专题精讲', 46, 64);
+    ctx.strokeStyle = 'rgba(125,211,252,0.4)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(46, 88); ctx.lineTo(w - 46, 88); ctx.stroke();
+    ctx.fillStyle = '#f8fafc'; ctx.font = '28px "Microsoft YaHei", sans-serif';
+    ctx.fillText('【真题典例】设 f(x) = eˣ(x² - 2x + a)，讨论单调区间', 46, 152);
+    ctx.fillStyle = '#bae6fd'; ctx.font = '26px "Microsoft YaHei", sans-serif';
+    ctx.fillText('解：f\'(x) = eˣ(x² + a - 2)，令 Δ = 4(2 - a)...', 46, 212);
+    // 右下角函数坐标曲线
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 4;
+    ctx.strokeRect(560, 260, 400, 250);
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(590, 470); ctx.bezierCurveTo(670, 290, 820, 490, 930, 290); ctx.stroke();
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+    return tex;
+  }
+
+  // 高三教室后墙「决胜高考 · 百日誓师」励志文化墙贴图
+  function createClassBackPosterTexture() {
+    const w = 1024, h = 512;
+    const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h;
+    const ctx = cvs.getContext('2d');
+    const bg = ctx.createLinearGradient(0, 0, w, 0);
+    bg.addColorStop(0, '#991b1b'); bg.addColorStop(0.5, '#b91c1c'); bg.addColorStop(1, '#991b1b');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 10; ctx.strokeRect(12, 12, w - 24, h - 24);
+    ctx.fillStyle = '#fef08a'; ctx.textAlign = 'center';
+    ctx.font = 'bold 84px "Microsoft YaHei", "SimHei", sans-serif';
+    ctx.fillText('拼 搏 百 日 · 决 胜 高 考', w / 2, 178);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 42px "Microsoft YaHei", sans-serif';
+    ctx.fillText('乾坤未定，你我皆是黑马！—— 镇平一高高三年级', w / 2, 305);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '32px "Microsoft YaHei", sans-serif';
+    ctx.fillText('今日事 今日毕 · 步步为营 终成大器', w / 2, 396);
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+    return tex;
   }
 
   // 图 1 教室门边白底红字【本周自习安排】公告板
@@ -3062,7 +3138,10 @@
     createStudyCornerTexture,
     createHonorTopHeaderTexture,
     createPinkTileWallTexture,
+    createPinkTileNormalMap,
     createGreenTerrazzoTexture,
+    createSmartboardScreenTexture,
+    createClassBackPosterTexture,
     createStudyScheduleBoardTexture,
     createClassPlaqueTexture,
     createClassStarPosterTexture,
