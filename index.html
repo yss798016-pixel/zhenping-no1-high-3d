@@ -182,7 +182,7 @@
 <button id="photo-exit" onclick="togglePhotoMode()">📷 退出拍照模式 (H)</button>
 
 <div id="hud-title" class="hud-card hud-hideable hud-ingame">
-  <h1><span class="dot"></span>镇平县第一高级中学<span class="ver">v30 原神冲刺翻滚·新主角版</span></h1>
+  <h1><span class="dot"></span>镇平县第一高级中学<span class="ver">v31 丝滑步态·风系流光特效版</span></h1>
   <p>2025.09 卫星影像 + 实景照片 1:1 精修 · 求有知健体 达喻事明理</p>
   <div class="title-actions">
     <button id="home-mini-btn" onclick="openHome()" title="返回动态选角主页">🏠 主页</button>
@@ -213,8 +213,8 @@
 </div>
 
 <div id="hud-help" class="hud-card hud-hideable hud-ingame">
-  <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 行走 &nbsp; <kbd>Shift</kbd>/右键 冲刺 &nbsp; <kbd>Q</kbd> 360°翻滚 &nbsp; <kbd>Space</kbd> 跳 &nbsp; <kbd>E</kbd> 挥手 &nbsp; <kbd>R</kbd> 欢呼 &nbsp; <kbd>F</kbd> 坐下 &nbsp; <kbd>C</kbd> 换角<br/>
-  拖动旋转 &nbsp; 滚轮缩放 &nbsp; <kbd>V</kbd> 视角 &nbsp; <kbd>N</kbd> 切换天气 &nbsp; <kbd>H</kbd> 拍照
+  <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 轻跑 &nbsp; <kbd>Z</kbd>/<kbd>Alt</kbd> 漫步 &nbsp; <kbd>Shift</kbd>/右键 冲刺 &nbsp; <kbd>Q</kbd> 360°翻滚 &nbsp; <kbd>Space</kbd> 跳 &nbsp; <kbd>C</kbd> 换角<br/>
+  拖动旋转 &nbsp; 滚轮缩放 &nbsp; <kbd>E</kbd> 挥手 &nbsp; <kbd>R</kbd> 欢呼 &nbsp; <kbd>F</kbd> 坐下 &nbsp; <kbd>V</kbd> 视角 &nbsp; <kbd>N</kbd> 天气 &nbsp; <kbd>H</kbd> 拍照
 </div>
 
 <div id="hud-bottom" class="hud-hideable hud-ingame">
@@ -225,6 +225,7 @@
     <button class="btn" id="btn-drone" onclick="setViewMode('drone')">航拍俯瞰</button>
     <span class="sep"></span>
     <button class="btn" id="btn-hero" onclick="swapHero()">🎭 换角</button>
+    <button class="btn" id="btn-walk" onclick="toggleSlowWalk()">🚶 漫步</button>
     <button class="btn" id="btn-dash" onclick="triggerDash()">💨 冲刺</button>
     <button class="btn" id="btn-roll" onclick="triggerRoll()">🌀 翻滚</button>
     <button class="btn" id="btn-wave" onclick="triggerWave()">👋 挥手</button>
@@ -256,7 +257,7 @@
   <div id="home-panel">
     <div class="home-badge-row">
       <span class="home-motto">求有知健体 · 达喻事明理</span>
-      <span class="home-ver">v30 原神冲刺翻滚·新主角版</span>
+      <span class="home-ver">v31 丝滑步态·风系流光特效版</span>
     </div>
     <h2>镇平县第一高级中学<br/>3D 开放校园</h2>
     <p class="home-sub">全新 3 套高精度二次元学院主角 + 原神瞬时冲刺与 360° 翻滚动作系统！</p>
@@ -317,6 +318,6 @@
   }
 }
 </script>
-<script type="module" src="./js/boot.js?v=30b"></script>
+<script type="module" src="./js/boot.js?v=31"></script>
 </body>
 </html>

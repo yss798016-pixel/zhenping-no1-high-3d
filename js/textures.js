@@ -3082,6 +3082,59 @@
     return tex;
   }
 
+  // 柔光脚步尘雾/雪粉/水雾粒子贴图（径向羽化云团，无生硬方框或大十字星边角）
+  function createSoftDustTexture() {
+    const s = 128;
+    const cvs = document.createElement('canvas'); cvs.width = s; cvs.height = s;
+    const ctx = cvs.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+    g.addColorStop(0.0, 'rgba(255,255,255,0.88)');
+    g.addColorStop(0.35, 'rgba(255,255,255,0.46)');
+    g.addColorStop(0.72, 'rgba(240,248,255,0.14)');
+    g.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // 原神风系冲刺/翻滚柔边气流冲击环贴图（多层旋风弧光 + 软羽化边缘，告别生硬多边形白圈！）
+  function createWindRingTexture() {
+    const s = 256;
+    const cvs = document.createElement('canvas'); cvs.width = s; cvs.height = s;
+    const ctx = cvs.getContext('2d');
+    const cx = 128, cy = 128;
+
+    // 柔和外晕风环
+    const ringGrad = ctx.createRadialGradient(cx, cy, 46, cx, cy, 122);
+    ringGrad.addColorStop(0.0, 'rgba(186,230,253,0.0)');
+    ringGrad.addColorStop(0.36, 'rgba(125,211,252,0.18)');
+    ringGrad.addColorStop(0.58, 'rgba(224,242,254,0.82)');
+    ringGrad.addColorStop(0.74, 'rgba(103,232,249,0.45)');
+    ringGrad.addColorStop(1.0, 'rgba(103,232,249,0.0)');
+    ctx.fillStyle = ringGrad;
+    ctx.beginPath(); ctx.arc(cx, cy, 122, 0, Math.PI * 2); ctx.fill();
+
+    // 3 道灵动风系旋风切线弧光
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const a0 = i * ((Math.PI * 2) / 3) + 0.15;
+      const a1 = a0 + 1.45;
+      ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+      ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.arc(cx, cy, 92, a0, a1); ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(103,232,249,0.65)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.arc(cx, cy, 74, a0 + 0.35, a1 + 0.25); ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   window.ZPYG_TEX = {
     setMaxAnisotropy,
     createMasonryWallBundle,
@@ -3148,6 +3201,8 @@
     createClassroomBlackboardTexture,
     createFloorSignTexture,
     createSparkleStarTexture,
+    createSoftDustTexture,
+    createWindRingTexture,
     createSignTexture
   };
 })();

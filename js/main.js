@@ -83,10 +83,11 @@
 
   let playerMesh = heroBoy;
 
-  // 原神风冲刺与翻滚气浪冲击环（展开淡出特效）
-  const dashRingGeo = new THREE.RingGeometry(0.32, 0.52, 32);
+  // 1. 原神风系柔边气流冲击环（冲刺与 360° 翻滚瞬间绽放，羽化旋风弧光告别生硬白圈！）
+  const dashRingGeo = new THREE.PlaneGeometry(1.85, 1.85);
   const dashRingMat = new THREE.MeshBasicMaterial({
-    color: 0x7dd3fc,
+    map: window.ZPYG_TEX.createWindRingTexture(),
+    color: 0xa5f3fc,
     transparent: true,
     opacity: 0.0,
     side: THREE.DoubleSide,
@@ -101,15 +102,151 @@
   function triggerDashRing(px, py, pz, dirX, dirZ, isRoll) {
     dashRingMesh.position.set(px, py + (isRoll ? 0.62 : 0.92), pz);
     dashRingMesh.lookAt(px + dirX, py + (isRoll ? 0.62 : 0.92), pz + dirZ);
-    dashRingMesh.scale.setScalar(0.55);
+    dashRingMesh.scale.setScalar(0.48);
     dashRingMat.color.setHex(isRoll ? 0x67e8f9 : 0xbae6fd);
-    dashRingMat.opacity = 0.78;
+    dashRingMat.opacity = 0.85;
     dashRingMesh.visible = true;
     dashRingLife = 1.0;
   }
 
-  // Lightweight Anemo-style Sprint, Dash, Roll & Cheer Stardust Wind-Trail Particle Pool!
-  const trailCount = 72;
+  // 2. 全新脚步柔光尘雾 / 雪粉 / 雨雾粒子池（每一步左右脚精准落地点绽放细腻气尘！）
+  const dustCount = 56;
+  const dustPos = new Float32Array(dustCount * 3);
+  const dustVel = new Float32Array(dustCount * 3);
+  const dustLife = new Float32Array(dustCount);
+  for (let i = 0; i < dustCount; i++) { dustPos[i * 3 + 1] = -999; dustLife[i] = 0; }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  const dustMat = new THREE.PointsMaterial({
+    map: window.ZPYG_TEX.createSoftDustTexture(),
+    color: 0xe2e8f0,
+    size: 0.34,
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false
+  });
+  const dustPts = new THREE.Points(dustGeo, dustMat);
+  dustPts.frustumCulled = false;
+  scene.add(dustPts);
+  let dustCursor = 0;
+
+  function spawnDustPuff(x, y, z, vx, vy, vz) {
+    const i = dustCursor;
+    dustCursor = (dustCursor + 1) % dustCount;
+    dustPos[i * 3] = x; dustPos[i * 3 + 1] = y; dustPos[i * 3 + 2] = z;
+    dustVel[i * 3] = vx; dustVel[i * 3 + 1] = vy; dustVel[i * 3 + 2] = vz;
+    dustLife[i] = 1.0;
+  }
+
+  function spawnFootstepVfx(px, py, pz, rotY, isRightFoot, speedTier) {
+    const side = isRightFoot ? 1 : -1;
+    const fx = px + Math.cos(rotY) * (0.14 * side);
+    const fz = pz - Math.sin(rotY) * (0.14 * side);
+    const backX = -Math.sin(rotY), backZ = -Math.cos(rotY);
+    const wMode = state.weatherMode;
+    if (wMode === 'snow') { dustMat.color.setHex(0xf0f9ff); dustMat.opacity = 0.56; }
+    else if (wMode === 'rain' || wMode === 'storm') { dustMat.color.setHex(0xbae6fd); dustMat.opacity = 0.48; }
+    else if (wMode === 'sakura') { dustMat.color.setHex(0xfbcfe8); dustMat.opacity = 0.46; }
+    else { dustMat.color.setHex(0xe2e8f0); dustMat.opacity = 0.36; }
+
+    const n = speedTier >= 2 ? 4 : (speedTier >= 1 ? 3 : 2);
+    for (let k = 0; k < n; k++) {
+      const spread = (Math.random() - 0.5) * 0.55;
+      const spd = (0.35 + speedTier * 0.35) * (0.7 + Math.random() * 0.6);
+      spawnDustPuff(
+        fx + (Math.random() - 0.5) * 0.12,
+        py + 0.07 + Math.random() * 0.05,
+        fz + (Math.random() - 0.5) * 0.12,
+        backX * spd + Math.cos(rotY) * spread,
+        0.28 + Math.random() * (0.28 + speedTier * 0.16),
+        backZ * spd - Math.sin(rotY) * spread
+      );
+    }
+  }
+
+  // 3. 原神风疾跑 / 冲刺 / 翻滚双流光风带（柔滑渐变 3D 丝带，彻底取代大块浮空十字星！）
+  function createWindRibbon(colorHex) {
+    const segs = 14;
+    const pts = [];
+    for (let i = 0; i < segs; i++) pts.push(new THREE.Vector3(0, -999, 0));
+    const positions = new Float32Array(segs * 2 * 3);
+    const colors = new Float32Array(segs * 2 * 3);
+    const indices = [];
+    for (let i = 0; i < segs - 1; i++) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      indices.push(a, b, c, b, d, c);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+    const mat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    const baseCol = new THREE.Color(colorHex);
+    return { mesh, geo, mat, pts, segs, baseCol, activeAlpha: 0, sampleTimer: 0 };
+  }
+
+  const windRibbons = [createWindRibbon(0x7dd3fc), createWindRibbon(0xcffafe)];
+
+  function updateWindRibbons(dt, emitOn, px, py, pz, rotY, isRolling) {
+    const targetA = emitOn ? 0.54 : 0.0;
+    const rX = Math.cos(rotY), rZ = -Math.sin(rotY);
+    const offsets = [
+      { sx: -0.26, sy: isRolling ? 0.52 : 0.96 },
+      { sx:  0.26, sy: isRolling ? 0.42 : 0.62 }
+    ];
+    for (let rIdx = 0; rIdx < windRibbons.length; rIdx++) {
+      const rb = windRibbons[rIdx];
+      rb.activeAlpha += (targetA - rb.activeAlpha) * (1 - Math.exp(-(emitOn ? 14.0 : 8.5) * dt));
+      rb.mat.opacity = rb.activeAlpha;
+      rb.mesh.visible = rb.activeAlpha > 0.015;
+      if (!rb.mesh.visible) continue;
+
+      const off = offsets[rIdx];
+      const hx = px + rX * off.sx;
+      const hy = py + off.sy;
+      const hz = pz + rZ * off.sx;
+
+      if (rb.pts[0].y < -500 || rb.pts[0].distanceToSquared(new THREE.Vector3(hx, hy, hz)) > 9.0) {
+        for (let i = 0; i < rb.segs; i++) rb.pts[i].set(hx, hy, hz);
+      } else {
+        rb.sampleTimer += dt;
+        if (rb.sampleTimer >= 0.018) {
+          rb.sampleTimer = 0;
+          for (let i = rb.segs - 1; i > 0; i--) rb.pts[i].copy(rb.pts[i - 1]);
+        }
+        rb.pts[0].set(hx, hy, hz);
+      }
+
+      const posAttr = rb.geo.attributes.position.array;
+      const colAttr = rb.geo.attributes.color.array;
+      for (let i = 0; i < rb.segs; i++) {
+        const frac = 1 - i / (rb.segs - 1);
+        const halfW = 0.055 * Math.sin(frac * Math.PI); // 两端尖细、中段柔美流线！
+        const p = rb.pts[i];
+        const v0 = i * 6, v1 = v0 + 3;
+        posAttr[v0]     = p.x; posAttr[v0 + 1] = p.y + halfW; posAttr[v0 + 2] = p.z;
+        posAttr[v1]     = p.x; posAttr[v1 + 1] = p.y - halfW; posAttr[v1 + 2] = p.z;
+        const lum = frac * frac;
+        colAttr[v0]     = rb.baseCol.r * lum; colAttr[v0 + 1] = rb.baseCol.g * lum; colAttr[v0 + 2] = rb.baseCol.b * lum;
+        colAttr[v1]     = rb.baseCol.r * lum; colAttr[v1 + 1] = rb.baseCol.g * lum; colAttr[v1 + 2] = rb.baseCol.b * lum;
+      }
+      rb.geo.attributes.position.needsUpdate = true;
+      rb.geo.attributes.color.needsUpdate = true;
+    }
+  }
+
+  // 4. 细腻星尘微粒池（仅在欢呼/冲刺/翻滚/落地时点缀极细微流光，绝不遮挡走路视线！）
+  const trailCount = 56;
   const trailPos = new Float32Array(trailCount * 3);
   const trailVel = new Float32Array(trailCount * 3);
   const trailLife = new Float32Array(trailCount);
@@ -122,9 +259,9 @@
   const trailMat = new THREE.PointsMaterial({
     map: window.ZPYG_TEX.createSparkleStarTexture(),
     color: 0xa5f3fc,
-    size: 0.22,
+    size: 0.13,
     transparent: true,
-    opacity: 0.94,
+    opacity: 0.82,
     depthWrite: false,
     blending: THREE.AdditiveBlending
   });
@@ -143,65 +280,87 @@
   }
 
   function spawnLandingBurst(px, py, pz) {
-    trailMat.color.setHex(0xd8f3ff);
-    for (let k = 0; k < 12; k++) {
-      const ang = (k / 12) * Math.PI * 2 + Math.random() * 0.25;
-      const spd = 1.6 + Math.random() * 1.4;
-      spawnTrailParticle(px + Math.cos(ang) * 0.22, py + 0.14, pz + Math.sin(ang) * 0.22, Math.cos(ang) * spd, 0.75 + Math.random() * 0.85, Math.sin(ang) * spd);
+    for (let k = 0; k < 8; k++) {
+      const ang = (k / 8) * Math.PI * 2 + Math.random() * 0.3;
+      const spd = 1.2 + Math.random() * 0.9;
+      spawnDustPuff(px + Math.cos(ang) * 0.18, py + 0.08, pz + Math.sin(ang) * 0.18, Math.cos(ang) * spd, 0.35 + Math.random() * 0.45, Math.sin(ang) * spd);
     }
   }
 
   function spawnDashBurst(px, py, pz, dirX, dirZ, isRoll) {
     trailMat.color.setHex(isRoll ? 0x67e8f9 : 0xa5f3fc);
-    const count = isRoll ? 22 : 16;
+    const count = isRoll ? 14 : 10;
     for (let k = 0; k < count; k++) {
       const ang = (k / count) * Math.PI * 2 + Math.random() * 0.2;
-      const rad = 0.28 + Math.random() * 0.36;
-      const h = (isRoll ? 0.35 : 0.65) + Math.random() * 0.72;
+      const rad = 0.24 + Math.random() * 0.32;
+      const h = (isRoll ? 0.32 : 0.60) + Math.random() * 0.55;
       spawnTrailParticle(
         px + Math.cos(ang) * rad, py + h, pz + Math.sin(ang) * rad,
-        -dirX * (2.2 + Math.random() * 2.2) + Math.cos(ang) * 1.35,
-        0.4 + Math.random() * 1.15,
-        -dirZ * (2.2 + Math.random() * 2.2) + Math.sin(ang) * 1.35
+        -dirX * (2.0 + Math.random() * 1.8) + Math.cos(ang) * 1.0,
+        0.3 + Math.random() * 0.8,
+        -dirZ * (2.0 + Math.random() * 1.8) + Math.sin(ang) * 1.0
       );
+      if (k < 6) {
+        spawnDustPuff(
+          px + Math.cos(ang) * 0.22, py + 0.10, pz + Math.sin(ang) * 0.22,
+          -dirX * 1.8 + Math.cos(ang) * 0.8, 0.45 + Math.random() * 0.45, -dirZ * 1.8 + Math.sin(ang) * 0.8
+        );
+      }
     }
     triggerDashRing(px, py, pz, dirX, dirZ, isRoll);
   }
 
   function updateTrail(dt, active, isCheer, px, py, pz, pvx, pvz) {
     if (dashRingLife > 0) {
-      dashRingLife = Math.max(0, dashRingLife - dt * 3.2);
-      const s = 0.55 + (1 - dashRingLife) * 2.35;
+      dashRingLife = Math.max(0, dashRingLife - dt * 3.0);
+      const s = 0.48 + (1 - dashRingLife) * 2.05;
       dashRingMesh.scale.setScalar(s);
-      dashRingMat.opacity = dashRingLife * 0.72;
+      dashRingMesh.rotation.z += dt * 4.5;
+      dashRingMat.opacity = dashRingLife * 0.82;
       if (dashRingLife <= 0) dashRingMesh.visible = false;
     }
+    for (let i = 0; i < dustCount; i++) {
+      if (dustLife[i] <= 0) continue;
+      dustLife[i] -= dt * 2.15;
+      if (dustLife[i] <= 0) {
+        dustPos[i * 3 + 1] = -999;
+      } else {
+        dustPos[i * 3]     += dustVel[i * 3] * dt;
+        dustPos[i * 3 + 1] += dustVel[i * 3 + 1] * dt;
+        dustPos[i * 3 + 2] += dustVel[i * 3 + 2] * dt;
+        dustVel[i * 3]     *= (1 - dt * 2.8);
+        dustVel[i * 3 + 1] *= (1 - dt * 2.2);
+        dustVel[i * 3 + 2] *= (1 - dt * 2.8);
+      }
+    }
+    dustGeo.attributes.position.needsUpdate = true;
+
     if (active) {
-      trailMat.color.setHex(isCheer ? 0xfef08a : 0xa5f3fc);
-      trailEmitAccum += dt * (isCheer ? 36 : 28);
+      trailMat.color.setHex(isCheer ? 0xfef08a : 0xbae6fd);
+      trailEmitAccum += dt * (isCheer ? 26 : 14);
       while (trailEmitAccum >= 1.0) {
         trailEmitAccum -= 1.0;
         const ang = Math.random() * Math.PI * 2;
-        const rad = isCheer ? (0.45 + Math.random() * 0.42) : (0.18 + Math.random() * 0.34);
-        const h = isCheer ? (0.55 + Math.random() * 1.15) : (0.18 + Math.random() * 0.85);
+        const rad = isCheer ? (0.42 + Math.random() * 0.36) : (0.16 + Math.random() * 0.26);
+        const h = isCheer ? (0.55 + Math.random() * 1.05) : (0.25 + Math.random() * 0.72);
         spawnTrailParticle(
           px + Math.cos(ang) * rad, py + h, pz + Math.sin(ang) * rad,
-          -pvx * 0.12 + Math.cos(ang) * (isCheer ? 1.4 : 0.4),
-          isCheer ? (0.9 + Math.random() * 1.1) : (0.3 + Math.random() * 0.7),
-          -pvz * 0.12 + Math.sin(ang) * (isCheer ? 1.4 : 0.4)
+          -pvx * 0.10 + Math.cos(ang) * (isCheer ? 1.15 : 0.3),
+          isCheer ? (0.75 + Math.random() * 0.85) : (0.25 + Math.random() * 0.55),
+          -pvz * 0.10 + Math.sin(ang) * (isCheer ? 1.15 : 0.3)
         );
       }
     }
     for (let i = 0; i < trailCount; i++) {
       if (trailLife[i] <= 0) continue;
-      trailLife[i] -= dt * 1.65;
+      trailLife[i] -= dt * 2.1;
       if (trailLife[i] <= 0) {
         trailPos[i * 3 + 1] = -999;
       } else {
         trailPos[i * 3] += trailVel[i * 3] * dt;
         trailPos[i * 3 + 1] += trailVel[i * 3 + 1] * dt;
         trailPos[i * 3 + 2] += trailVel[i * 3 + 2] * dt;
-        trailVel[i * 3 + 1] -= 0.4 * dt;
+        trailVel[i * 3 + 1] -= 0.35 * dt;
       }
     }
     trailGeo.attributes.position.needsUpdate = true;
@@ -249,6 +408,7 @@
     rollDuration: 0.62,
     rollDirX: 0,
     rollDirZ: 1,
+    slowWalk: false,
     isSitting: false,
     wasOnGround: true,
     checkedCount: 0,
@@ -593,6 +753,14 @@
     document.getElementById('btn-sit')?.classList.toggle('active', state.isSitting);
   }
 
+  function toggleSlowWalk() {
+    state.slowWalk = !state.slowWalk;
+    document.getElementById('btn-walk')?.classList.toggle('active', state.slowWalk);
+    if (state.started) {
+      showBanner(state.slowWalk ? '🚶 已切换：悠闲漫步模式' : '🏃 已恢复：原神轻跑模式', '也可按住 Alt 键随时切换漫步，按 Shift 疾跑');
+    }
+  }
+
   // ===== Live Homepage Interactive Controls =====
   function homeWeather(preset) {
     ['day', 'sunset', 'night', 'storm', 'snow', 'sakura'].forEach((k) => {
@@ -683,6 +851,7 @@
     else if (e.code === 'KeyE') triggerWave();
     else if (e.code === 'KeyR') triggerCheer();
     else if (e.code === 'KeyF') toggleSit();
+    else if (e.code === 'KeyZ') toggleSlowWalk();
     else if (e.code === 'KeyQ' && state.viewMode !== 'drone' && !wasDown) triggerRoll();
     else if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && state.viewMode !== 'drone' && !wasDown) triggerDash();
     else if (e.code === 'KeyH') togglePhotoMode();
@@ -1038,6 +1207,7 @@
         if (state.cheerTimer > 0) state.cheerTimer = 0;
       }
       const running = !!(keys['ShiftLeft'] || keys['ShiftRight']) || state.dashTimer > 0;
+      const walkingSlow = !running && (state.slowWalk || !!(keys['AltLeft'] || keys['AltRight']));
       const isRolling = state.rollTimer > 0;
       let tx = 0, tz = 0;
 
@@ -1051,7 +1221,7 @@
         state.velZ += (tz - state.velZ) * (1 - Math.exp(-18.0 * dt));
       } else if (state.dashTimer > 0) {
         // 原神瞬时冲刺爆发：前 0.36s 高速破风前冲（支持微调方向）
-        const dashSpd = 17.5;
+        const dashSpd = 16.5;
         let dx = state.dashDirX, dz = state.dashDirZ;
         if (moveF !== 0 || moveR !== 0) {
           const len = Math.hypot(moveF, moveR);
@@ -1064,14 +1234,15 @@
         state.velX += (tx - state.velX) * (1 - Math.exp(-16.0 * dt));
         state.velZ += (tz - state.velZ) * (1 - Math.exp(-16.0 * dt));
       } else {
-        const maxSpeed = running ? 14.5 : 6.5;
+        // 校准三档原神标准速度：悠闲漫步 2.4 m/s | 默认轻跑 5.0 m/s | Shift 疾跑 11.8 m/s
+        const maxSpeed = running ? 11.8 : (walkingSlow ? 2.4 : 5.0);
         if (moveF !== 0 || moveR !== 0) {
           const len = Math.hypot(moveF, moveR);
           tx = ((forwardX * moveF + rightX * moveR) / len) * maxSpeed;
           tz = ((forwardZ * moveF + rightZ * moveR) / len) * maxSpeed;
         }
         const isStopping = (tx === 0 && tz === 0);
-        const accel = 1 - Math.exp(-(isStopping ? 13.5 : 10.0) * dt);
+        const accel = 1 - Math.exp(-(isStopping ? 12.0 : 9.5) * dt);
         state.velX += (tx - state.velX) * accel;
         state.velZ += (tz - state.velZ) * accel;
       }
@@ -1083,12 +1254,16 @@
         const rz = resolveCollisions(rx.x, state.pos.z + state.velZ * dt, 0.82, state.pos.y);
         state.pos.x = rz.x; state.pos.z = rz.z;
         if (!isRolling) {
-          const runBlend = Math.max(0, Math.min(1, (horizSpeed - 6.0) / 8.0));
-          const strideLen = 1.65 + runBlend * 0.85;
+          // 科学匹配步频：漫步 ~1.06 周期/s、轻跑 ~1.54 周期/s、疾跑 ~2.16 周期/s，彻底杜绝风火轮乱蹬！
+          const jogT = Math.max(0, Math.min(1, (horizSpeed - 2.4) / 2.6));
+          const sprT = Math.max(0, Math.min(1, (horizSpeed - 5.2) / 6.6));
+          const strideLen = 2.25 + jogT * 1.00 + sprT * 2.20;
           state.walkPhase += (horizSpeed / strideLen) * Math.PI * 2 * dt;
           const half = Math.floor(state.walkPhase / Math.PI);
-          if (half !== state.lastStepHalf && state.onGround && horizSpeed > 1.0) {
+          if (half !== state.lastStepHalf && state.onGround && horizSpeed > 0.85) {
             state.lastStepHalf = half;
+            const speedTier = running ? 2 : (walkingSlow ? 0 : 1);
+            spawnFootstepVfx(state.pos.x, state.pos.y, state.pos.z, playerMesh.rotation.y, (half % 2) === 1, speedTier);
             if (window.ZPYG_AUDIO) window.ZPYG_AUDIO.playFootstep(running);
           }
         }
@@ -1140,8 +1315,10 @@
         dashTime: state.dashTimer, rollTime: state.rollTimer, rollDuration: state.rollDuration,
         isSitting: state.isSitting
       });
-      const emitTrail = (running && horizSpeed > 5.0) || state.dashTimer > 0 || state.rollTimer > 0 || !state.onGround || state.cheerTimer > 0;
-      updateTrail(dt, emitTrail, state.cheerTimer > 0, state.pos.x, state.pos.y, state.pos.z, state.velX, state.velZ);
+      const emitRibbon = (running && horizSpeed > 7.2) || state.dashTimer > 0 || state.rollTimer > 0;
+      updateWindRibbons(dt, emitRibbon, state.pos.x, state.pos.y, state.pos.z, playerMesh.rotation.y, isRolling);
+      const emitSparkle = state.dashTimer > 0 || state.rollTimer > 0 || state.cheerTimer > 0;
+      updateTrail(dt, emitSparkle, state.cheerTimer > 0, state.pos.x, state.pos.y, state.pos.z, state.velX, state.velZ);
 
       // Dynamic Genshin-style sprint / dash / roll FOV widening (58° -> 66.5°) & follow-cam pull-back!
       const sprintFovT = running ? Math.max(0, Math.min(1, (horizSpeed - 4.0) / 10.0)) : 0;
@@ -1216,6 +1393,7 @@
   window.triggerWave = triggerWave;
   window.triggerCheer = triggerCheer;
   window.toggleSit = toggleSit;
+  window.toggleSlowWalk = toggleSlowWalk;
   window.homeWeather = homeWeather;
   window.homeSetView = homeSetView;
   window.homeSetSpawn = homeSetSpawn;
@@ -1236,7 +1414,7 @@
   window.captureSnapshot = captureSnapshot;
   window.toggleCheckInPanel = toggleCheckInPanel;
   window.resetLockHelp = resetLockHelp;
-  window.ZPYG = { scene, camera, renderer, state, landmarks, checkInBeacons, setViewMode, setTimeMode, applyTimeOfDay, setWeatherMode, toggleWeatherMode, cycleWeatherMode, toggleSnow, setSnowEnabled, selectHero, swapHero, triggerDash, triggerRoll, triggerWave, triggerCheer, toggleSit, openHome, toggleSatellite, togglePhotoMode, teleportTo, startExplore };
+  window.ZPYG = { scene, camera, renderer, state, landmarks, checkInBeacons, setViewMode, setTimeMode, applyTimeOfDay, setWeatherMode, toggleWeatherMode, cycleWeatherMode, toggleSnow, setSnowEnabled, selectHero, swapHero, triggerDash, triggerRoll, triggerWave, triggerCheer, toggleSit, toggleSlowWalk, openHome, toggleSatellite, togglePhotoMode, teleportTo, startExplore };
 
   animate();
 })();

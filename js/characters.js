@@ -70,6 +70,76 @@
     return t * t * (3 - 2 * t);
   }
 
+  // 周期 Catmull-Rom 样条插值：用真实 8 相位生物力学关键帧驱动丝滑 C² 步态曲线
+  // 相位 u ∈ [0, 1): 0=左脚跟着地 1=左缓冲下沉 2=左支撑顶点 3=左蹬离前 4=右脚跟着地/左离地 5=左屈膝提腿 6=左中摆 7=左伸腿落地前
+  function sampleCyclic(keys, u) {
+    const n = keys.length;
+    const x = (((u % 1) + 1) % 1) * n;
+    const i1 = Math.floor(x) % n;
+    const t = x - Math.floor(x);
+    const p0 = keys[(i1 - 1 + n) % n];
+    const p1 = keys[i1];
+    const p2 = keys[(i1 + 1) % n];
+    const p3 = keys[(i1 + 2) % n];
+    const t2 = t * t, t3 = t2 * t;
+    return 0.5 * (
+      (2 * p1) +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+    );
+  }
+
+  // 三档原神风生物力学关键帧库：漫步 (WALK) / 默认轻跑 (JOG) / 冲刺疾跑 (SPRINT)
+  const GAIT_PROFILES = {
+    walk: {
+      hipX:     [ 0.42,  0.24,  0.02, -0.22, -0.35, -0.16,  0.24,  0.48],
+      kneeX:    [-0.08, -0.24, -0.09, -0.14, -0.44, -0.88, -0.90, -0.24],
+      footX:    [ 0.16, -0.04,  0.03,  0.10, -0.30, -0.20,  0.04,  0.14],
+      toesX:    [ 0.00,  0.00,  0.00,  0.16,  0.32,  0.10,  0.00,  0.00],
+      armX:     [-0.28, -0.20, -0.03,  0.16,  0.30,  0.22,  0.03, -0.18],
+      elbowY:   [ 0.22,  0.24,  0.28,  0.38,  0.48,  0.42,  0.30,  0.24],
+      pelvisY:  [-0.018, -0.028, 0.018, 0.004, -0.018, -0.028, 0.018, 0.004],
+      pelvisX:  [-0.006, -0.016, -0.022, -0.012, 0.006, 0.016, 0.022, 0.012],
+      pelvisRy: [-0.090, -0.068, -0.014, 0.052, 0.090, 0.068, 0.014, -0.052],
+      pelvisRz: [ 0.008, -0.020, -0.038, -0.018, -0.008, 0.020, 0.038, 0.018],
+      leanSpine: -0.035, leanChest: -0.020, leanHips: -0.018
+    },
+    jog: {
+      hipX:     [ 0.56,  0.26, -0.06, -0.42, -0.50, -0.12,  0.44,  0.68],
+      kneeX:    [-0.16, -0.48, -0.32, -0.24, -0.78, -1.34, -1.08, -0.36],
+      footX:    [ 0.10, -0.06,  0.10, -0.18, -0.42, -0.22,  0.02,  0.08],
+      toesX:    [ 0.00,  0.00,  0.08,  0.26,  0.36,  0.08,  0.00,  0.00],
+      armX:     [-0.48, -0.30,  0.02,  0.36,  0.56,  0.36,  0.02, -0.34],
+      elbowY:   [ 0.74,  0.80,  0.92,  1.08,  1.20,  1.08,  0.90,  0.78],
+      pelvisY:  [-0.044, -0.066, -0.014, 0.024, -0.044, -0.066, -0.014, 0.024],
+      pelvisX:  [-0.004, -0.010, -0.014, -0.006, 0.004, 0.010, 0.014, 0.006],
+      pelvisRy: [-0.125, -0.088, -0.012, 0.078, 0.125, 0.088, 0.012, -0.078],
+      pelvisRz: [ 0.006, -0.018, -0.028, -0.010, -0.006, 0.018, 0.028, 0.010],
+      leanSpine: -0.105, leanChest: -0.075, leanHips: -0.055
+    },
+    sprint: {
+      hipX:     [ 0.76,  0.32, -0.14, -0.64, -0.76, -0.18,  0.66,  0.98],
+      kneeX:    [-0.22, -0.60, -0.40, -0.34, -1.04, -1.76, -1.32, -0.44],
+      footX:    [ 0.04, -0.08,  0.14, -0.26, -0.52, -0.26,  0.00,  0.04],
+      toesX:    [ 0.00,  0.00,  0.12,  0.36,  0.44,  0.10,  0.00,  0.00],
+      armX:     [-0.76, -0.46,  0.06,  0.60,  0.88,  0.56,  0.04, -0.54],
+      elbowY:   [ 1.08,  1.16,  1.28,  1.44,  1.52,  1.40,  1.24,  1.12],
+      pelvisY:  [-0.066, -0.092, -0.022, 0.036, -0.066, -0.092, -0.022, 0.036],
+      pelvisX:  [-0.003, -0.007, -0.009, -0.004, 0.003, 0.007, 0.009, 0.004],
+      pelvisRy: [-0.175, -0.118, -0.014, 0.108, 0.175, 0.118, 0.014, -0.108],
+      pelvisRz: [ 0.005, -0.016, -0.024, -0.008, -0.005, 0.016, 0.024, 0.008],
+      leanSpine: -0.195, leanChest: -0.145, leanHips: -0.105
+    }
+  };
+
+  function sampleGaitChannel(ch, u, jogW, sprintW) {
+    const vWalk = sampleCyclic(GAIT_PROFILES.walk[ch], u);
+    const vJog  = sampleCyclic(GAIT_PROFILES.jog[ch], u);
+    const vSpr  = sampleCyclic(GAIT_PROFILES.sprint[ch], u);
+    return lerp(lerp(vWalk, vJog, jogW), vSpr, sprintW);
+  }
+
   async function loadSingleVRM(key, cfg) {
     const libs = window.ZPYG_VRM_LIBS;
     if (!libs) throw new Error('ZPYG_VRM_LIBS 未初始化');
@@ -285,6 +355,7 @@
       tplKey, isGirl, isHero, vrm: vrmInstance, modelHolder, baseHolderY, contactShadow, bones, restHipsY,
       smooth: {
         moveW: 0,
+        jogW: 0,
         runW: 0,
         dashW: 0,
         airBlend: 0,
@@ -462,9 +533,10 @@
     const isGirl = rig.isGirl;
     const restHipsY = rig.restHipsY;
 
-    // 1. 平滑权重计算
-    const tgtMove = clamp((horizSpeed - 0.25) / 2.2, 0, 1);
-    const tgtRun = isRunning ? clamp((horizSpeed - 4.2) / 5.5, 0, 1) : clamp((horizSpeed - 7.4) / 4.5, 0, 1);
+    // 1. 三档丝滑步态权重：漫步 (0..3.4 m/s) -> 原神轻跑 (3.4..7.6 m/s) -> 原神疾跑 (7.6+ m/s)
+    const tgtMove = clamp((horizSpeed - 0.18) / 1.45, 0, 1);
+    const tgtJog  = clamp((horizSpeed - 2.9) / 2.0, 0, 1);
+    const tgtRun  = isRunning ? clamp((horizSpeed - 6.4) / 4.2, 0, 1) : clamp((horizSpeed - 7.8) / 4.0, 0, 1);
     const tgtDash = (dashTime > 0 && rollTime <= 0) ? clamp(dashTime / 0.14, 0, 1) : 0;
     const rawAir = (onGround || rollTime > 0) ? 0 : 1;
     const rawSit = (isSitting && onGround && horizSpeed < 0.25 && rollTime <= 0) ? 1 : 0;
@@ -475,8 +547,9 @@
     S.wasOnGround = onGround;
     S.landSquash = Math.max(0, S.landSquash - safeDt * 5.0);
 
-    const kMix = 1 - Math.exp(-13.0 * safeDt);
+    const kMix = 1 - Math.exp(-11.5 * safeDt);
     S.moveW      += (tgtMove  - S.moveW)      * kMix;
+    S.jogW       += (tgtJog   - S.jogW)       * kMix;
     S.runW       += (tgtRun   - S.runW)       * kMix;
     S.dashW      += (tgtDash  - S.dashW)      * (1 - Math.exp(-18.0 * safeDt));
     S.airBlend   += (rawAir   - S.airBlend)   * (1 - Math.exp(-15.0 * safeDt));
@@ -595,112 +668,111 @@
     }
 
     // =========================================================================
-    // 核心动作主干：原神待机 / 轻盈校园步态 / 灵动疾跑 / 瞬时冲刺爆发
+    // 核心动作主干：八相位生物力学样条曲线（漫步 / 原神轻跑 / 原神疾跑 / 瞬时冲刺爆发）
+    // 彻底修正骨盆高低颠倒、支撑脚重心错相与后蹬僵直木偶腿！
     // =========================================================================
     const mw = S.moveW;
+    const jw = S.jogW;
     const rw = S.runW;
     const dw = S.dashW;
     const breath = Math.sin(elapsed * 1.85);
     const idleShift = Math.sin(elapsed * 0.72);
-    const sinP = Math.sin(phase);
-    const cosP = Math.cos(phase);
-    const sin2P = Math.sin(phase * 2);
-    const cos2P = Math.cos(phase * 2);
 
-    // 2. 骨盆基准高度与重心（绝对值计算！永不使用 += ！）
-    const walkBob = -0.024 + (-cos2P) * 0.022;
-    const runBob  = -0.058 + (-cos2P) * 0.048;
-    const locoBob = lerp(walkBob, runBob, rw) * mw;
-    const dashDip = -0.085 * dw;
-    const landDip = -Math.sin(S.landSquash * Math.PI) * 0.095;
+    // 归一化步态周期 uL ∈ [0, 1)，右腿严格半周期镜像 uR = (uL + 0.5) % 1
+    const uL = phase / (Math.PI * 2);
+    const uR = uL + 0.5;
+    // 上肢摆臂微滞后 0.035 周期，呈现真实人体惯性跟随感！
+    const uArmL = uL - 0.035;
+    const uArmR = uR - 0.035;
+
+    // 2. 骨盆基准高度与支撑脚重心偏移（绝对值计算！落脚最低、支撑最高，绝不漂浮或倒置！）
+    const locoBob  = sampleGaitChannel('pelvisY', uL, jw, rw) * mw;
+    const swayAmp  = isGirl ? 1.18 : 0.82;
+    const locoSway = sampleGaitChannel('pelvisX', uL, jw, rw) * swayAmp * mw;
+    const dashDip  = -0.082 * dw;
+    const landDip  = -Math.sin(S.landSquash * Math.PI) * 0.095;
     const idleBreathY = breath * 0.005 * (1 - mw);
 
-    let targetHipsXPos = (idleShift * 0.012 * (1 - mw)) + sinP * (isGirl ? 0.022 : 0.014) * mw * (1 - rw * 0.45);
+    let targetHipsXPos = (idleShift * 0.011 * (1 - mw)) + locoSway;
     let targetHipsYPos = restHipsY + idleBreathY + locoBob + dashDip + landDip;
     let targetHipsZPos = 0;
 
-    // 3. 躯干 / 脊柱 / 头部目标姿态
+    // 3. 躯干 / 脊柱 / 胸腔反旋与抬头（步态优雅流动，奔跑飒爽灵动！）
     const stormLean = weatherState.stormFactor * 0.06;
-    let hipsRx = -lerp(0.025, 0.11, rw) * mw - 0.16 * dw;
-    let hipsRy = -sinP * lerp(0.11, 0.18, rw) * mw;
-    let hipsRz = -idleShift * 0.018 * (1 - mw) + sinP * (isGirl ? 0.048 : 0.028) * mw - S.turnLean * 0.42 * mw;
+    const leanHips  = lerp(lerp(GAIT_PROFILES.walk.leanHips,  GAIT_PROFILES.jog.leanHips,  jw), GAIT_PROFILES.sprint.leanHips,  rw) * mw;
+    const leanSpine = lerp(lerp(GAIT_PROFILES.walk.leanSpine, GAIT_PROFILES.jog.leanSpine, jw), GAIT_PROFILES.sprint.leanSpine, rw) * mw;
+    const leanChest = lerp(lerp(GAIT_PROFILES.walk.leanChest, GAIT_PROFILES.jog.leanChest, jw), GAIT_PROFILES.sprint.leanChest, rw) * mw;
 
-    let spineRx = -lerp(0.045, 0.19, rw) * mw - 0.24 * dw - stormLean - Math.sin(S.landSquash * Math.PI) * 0.10;
-    let spineRy =  sinP * lerp(0.07, 0.14, rw) * mw;
-    let spineRz = -hipsRz * 0.55;
+    const pelRy = sampleGaitChannel('pelvisRy', uL, jw, rw) * (isGirl ? 1.15 : 0.92) * mw;
+    const pelRz = sampleGaitChannel('pelvisRz', uL, jw, rw) * (isGirl ? 1.25 : 0.80) * mw;
 
-    let chestRx = -lerp(0.025, 0.15, rw) * mw - 0.18 * dw + breath * 0.018 * (1 - mw);
-    let chestRy =  sinP * lerp(0.08, 0.15, rw) * mw;
-    let chestRz = -hipsRz * 0.35;
+    let hipsRx = leanHips - 0.15 * dw;
+    let hipsRy = pelRy;
+    let hipsRz = -idleShift * 0.016 * (1 - mw) + pelRz - S.turnLean * 0.40 * mw;
 
-    // 头部始终自然抬起看向正前方（抵消跑步/冲刺前倾，呈现原神角色飒爽神态！）
-    const counterPitch = -(hipsRx + spineRx + chestRx) * 0.82;
+    let spineRx = leanSpine - 0.22 * dw - stormLean - Math.sin(S.landSquash * Math.PI) * 0.10;
+    let spineRy = -pelRy * 0.65;
+    let spineRz = -hipsRz * 0.58;
+
+    let chestRx = leanChest - 0.16 * dw + breath * 0.016 * (1 - mw);
+    let chestRy = -pelRy * 0.82;
+    let chestRz = -hipsRz * 0.36;
+
+    // 头部稳稳水平注视前方，完全抵消躯干前倾与左右微摆
+    const counterPitch = -(hipsRx + spineRx + chestRx) * 0.86;
     let neckRx = counterPitch * 0.48;
-    let neckRy = -chestRy * 0.42;
-    let neckRz = -S.turnLean * 0.20 * mw;
+    let neckRy = -chestRy * 0.38;
+    let neckRz = -S.turnLean * 0.18 * mw;
 
-    let headRx = counterPitch * 0.52 + breath * 0.014 * (1 - mw);
-    let headRy = -chestRy * 0.42 + (lookAtYaw !== null && lookAtYaw !== undefined ? clamp(lookAtYaw, -0.72, 0.72) : 0);
-    let headRz = idleShift * 0.024 * (1 - mw) - S.turnLean * 0.26 * mw;
+    let headRx = counterPitch * 0.52 + breath * 0.012 * (1 - mw);
+    let headRy = -chestRy * 0.36 + (lookAtYaw !== null && lookAtYaw !== undefined ? clamp(lookAtYaw, -0.72, 0.72) : 0);
+    let headRz = idleShift * 0.020 * (1 - mw) - S.turnLean * 0.22 * mw;
 
-    // 4. 下肢步态（清晰蹬地-提膝-落地节奏，膝盖严格 <= 0，绝不反弯！）
-    const strideAmp = lerp(0.46, 0.94, rw) * mw;
-    const strideBackBias = lerp(0.04, 0.10, rw) * mw;
-    // 左腿相位 phase，右腿相位 phase + PI
-    const lSwing = Math.max(0, cosP);    // 提膝迈出阶段
-    const rSwing = Math.max(0, -cosP);
-    const lPush  = Math.max(0, -sinP);   // 蹬地发力阶段
-    const rPush  = Math.max(0, sinP);
-
-    // 站立优雅微八字 / 女生自然并拢站姿
+    // 4. 下肢八相位生物力学样条采样（双折膝缓冲 + 蹬地提腿 + 自然脚踝滚转，绝不反弯或僵直！）
     const idleStanceZ = isGirl ? 0.018 : 0.042;
-    let lUpLegRx = (sinP * strideAmp + strideBackBias) * (1 - dw * 0.35) + 0.62 * dw;
-    let rUpLegRx = (-sinP * strideAmp + strideBackBias) * (1 - dw * 0.35) - 0.56 * dw;
-    let lUpLegRz = -idleStanceZ * (1 - mw * 0.6);
-    let rUpLegRz =  idleStanceZ * (1 - mw * 0.6);
+    const strideScale = isGirl ? 0.94 : 1.0;
 
-    // 膝盖弯曲（严格 <= 0！落地轻微缓冲，抬腿高折膝）
-    const walkKneePeak = isGirl ? 0.74 : 0.78;
-    const runKneePeak  = 1.56;
-    const kneePeak = lerp(walkKneePeak, runKneePeak, rw);
-    const lContactKnee = lerp(0.08, 0.24, rw) * Math.max(0, sinP);
-    const rContactKnee = lerp(0.08, 0.24, rw) * Math.max(0, -sinP);
+    let lUpLegRx = sampleGaitChannel('hipX', uL, jw, rw) * strideScale * mw * (1 - dw * 0.35) + 0.62 * dw;
+    let rUpLegRx = sampleGaitChannel('hipX', uR, jw, rw) * strideScale * mw * (1 - dw * 0.35) - 0.56 * dw;
+    // 女生步态双膝轻微内收呈优雅猫步直线，男生自然平行
+    const walkAdduct = isGirl ? 0.022 : -0.010;
+    let lUpLegRz = lerp(-idleStanceZ, walkAdduct, mw);
+    let rUpLegRz = lerp( idleStanceZ, -walkAdduct, mw);
+
     const landKnee = Math.sin(S.landSquash * Math.PI) * 0.42;
+    let lLoLegRx = -clamp(-sampleGaitChannel('kneeX', uL, jw, rw) * mw + 0.035 * (1 - mw) + 0.66 * dw + landKnee, 0, 2.08);
+    let rLoLegRx = -clamp(-sampleGaitChannel('kneeX', uR, jw, rw) * mw + 0.035 * (1 - mw) + 0.90 * dw + landKnee, 0, 2.08);
 
-    let lLoLegRx = -clamp((lSwing * kneePeak + lContactKnee) * mw + 0.04 * (1 - mw) + 0.68 * dw + landKnee, 0, 2.05);
-    let rLoLegRx = -clamp((rSwing * kneePeak + rContactKnee) * mw + 0.04 * (1 - mw) + 0.92 * dw + landKnee, 0, 2.05);
+    let lFootRx = sampleGaitChannel('footX', uL, jw, rw) * mw;
+    let rFootRx = sampleGaitChannel('footX', uR, jw, rw) * mw;
+    let lToesRx = sampleGaitChannel('toesX', uL, jw, rw) * mw;
+    let rToesRx = sampleGaitChannel('toesX', uR, jw, rw) * mw;
 
-    // 脚踝与脚趾：脚跟着地轻微勾脚 (+)，蹬地压脚背 (-) + 脚趾弯折 (+)
-    let lFootRx = (Math.max(0, sinP) * 0.18 - lPush * lerp(0.28, 0.46, rw) - lSwing * 0.12) * mw;
-    let rFootRx = (Math.max(0, -sinP) * 0.18 - rPush * lerp(0.28, 0.46, rw) - rSwing * 0.12) * mw;
-    let lToesRx = lPush * lerp(0.22, 0.42, rw) * mw;
-    let rToesRx = rPush * lerp(0.22, 0.42, rw) * mw;
+    // 5. 上肢摆臂（滞后半拍自然摆动，肘部随前摆柔和弯曲、后摆舒展，始终清透悬于体侧外缘！）
+    const armOutZ = isGirl ? 1.35 : 1.33;
+    const lArmSw = sampleGaitChannel('armX', uArmL, jw, rw) * mw;
+    const rArmSw = sampleGaitChannel('armX', uArmR, jw, rw) * mw;
+    const lElb   = lerp(0.20, sampleGaitChannel('elbowY', uArmL, jw, rw), mw);
+    const rElb   = lerp(0.20, sampleGaitChannel('elbowY', uArmR, jw, rw), mw);
 
-    // 5. 上肢摆臂（核心保证：自然微垂在躯干外侧约 12°~14°，修长舒展且 100% 杜绝手臂穿模！）
-    const armOutZ = isGirl ? 1.35 : 1.33; // 优雅自然垂臂（相比硬直 A-pose 更柔美，同时绝不碰大腿/裙摆！）
-    const armSwingAmp = lerp(0.38, 0.88, rw) * mw;
-    // 左臂与右腿同步（-sinP），右臂与左腿同步（+sinP）
-    const lArmSwing = -sinP * armSwingAmp;
-    const rArmSwing =  sinP * armSwingAmp;
+    let lShldRz =  0.04 + breath * 0.014 * (1 - mw) - lArmSw * 0.08;
+    let rShldRz = -0.04 - breath * 0.014 * (1 - mw) + rArmSw * 0.08;
 
-    let lShldRz = 0.04 + breath * 0.014 * (1 - mw);
-    let rShldRz = -0.04 - breath * 0.014 * (1 - mw);
+    let lUpArmRx = lArmSw + lerp(0.02, 0.08, jw) * mw;
+    let rUpArmRx = rArmSw + lerp(0.02, 0.08, jw) * mw;
+    // 跑步时双臂略微向体侧外展一点避免屈肘擦腰
+    let lUpArmRy = -0.06 * (1 - mw) - (0.10 * jw + 0.06 * rw) * mw;
+    let rUpArmRy =  0.06 * (1 - mw) + (0.10 * jw + 0.06 * rw) * mw;
+    let lUpArmRz =  armOutZ - (0.04 * jw + 0.08 * rw) * mw - breath * 0.016 * (1 - mw);
+    let rUpArmRz = -armOutZ + (0.04 * jw + 0.08 * rw) * mw + breath * 0.016 * (1 - mw);
 
-    let lUpArmRx = lArmSwing + lerp(0.03, 0.12, rw) * mw;
-    let rUpArmRx = rArmSwing + lerp(0.03, 0.12, rw) * mw;
-    let lUpArmRy = -0.06 * (1 - mw) - 0.14 * rw * mw;
-    let rUpArmRy =  0.06 * (1 - mw) + 0.14 * rw * mw;
-    let lUpArmRz =  armOutZ - lerp(0.0, 0.08, rw) * mw - breath * 0.018 * (1 - mw);
-    let rUpArmRz = -armOutZ + lerp(0.0, 0.08, rw) * mw + breath * 0.018 * (1 - mw);
-
-    // 手肘自然微屈（idle ~13°, walk ~22°~42°, sprint ~80° 原神活力跑姿！）
-    const baseElbow = lerp(0.22, lerp(0.34, 1.34, rw), mw);
-    let lLoArmRy = -(baseElbow + Math.max(0, lArmSwing) * lerp(0.45, 0.25, rw));
-    let rLoArmRy =  (baseElbow + Math.max(0, rArmSwing) * lerp(0.45, 0.25, rw));
+    let lLoArmRy = -lElb;
+    let rLoArmRy =  rElb;
     let lLoArmRz = 0;
     let rLoArmRz = 0;
-    let lHandRx = 0, lHandRz = 0.06;
-    let rHandRx = 0, rHandRz = -0.06;
+    // 手腕随摆臂产生细微松弛跟随（告别铁板僵尸手！）
+    let lHandRx = -lArmSw * 0.14, lHandRz =  0.06;
+    let rHandRx = -rArmSw * 0.14, rHandRz = -0.06;
 
     // 原神瞬时冲刺爆发 (Dash Burst)：极速流线型前冲 + 双臂帅气斜后掠！
     if (dw > 0.01) {
