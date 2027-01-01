@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>镇平县第一高级中学 · 3D 开放校园（原神风超清版）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0f172a; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; color: #f8fafc; user-select: none; }
+  #canvas-container { position: fixed; inset: 0; }
+
+  .hud-card {
+    background: rgba(15, 23, 42, 0.68);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.30);
+  }
+
+  body.photo-mode .hud-hideable { opacity: 0 !important; pointer-events: none !important; transition: opacity 0.25s; }
+  body.on-home .hud-ingame { opacity: 0 !important; pointer-events: none !important; transition: opacity 0.25s; }
+  #photo-exit {
+    position: fixed; bottom: 16px; right: 16px; z-index: 50;
+    padding: 7px 14px; font-size: 12px; cursor: pointer; display: none;
+    color: #fff; background: rgba(15,23,42,0.75); border: 1px solid rgba(255,255,255,0.28); border-radius: 99px;
+  }
+  body.photo-mode #photo-exit { display: block; }
+
+  /* ===== In-Game Top-Left HUD ===== */
+  #hud-title { position: fixed; top: 14px; left: 14px; z-index: 22; padding: 10px 14px; max-width: 342px; transition: opacity 0.3s; }
+  #hud-title h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.4px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  #hud-title h1 .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px #22c55e; flex-shrink: 0; }
+  #hud-title h1 .ver { font-size: 10px; background: linear-gradient(135deg, rgba(244,114,182,0.34), rgba(56,189,248,0.36)); color: #fce7f3; border: 1px solid rgba(244,114,182,0.52); border-radius: 5px; padding: 1px 6px; font-weight: 600; }
+  #hud-title p { font-size: 11px; color: #cbd5e1; margin-top: 3px; line-height: 1.4; }
+  .title-actions { display: flex; align-items: center; gap: 6px; margin-top: 7px; flex-wrap: wrap; }
+  #checkin-badge, #home-mini-btn {
+    font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 99px; cursor: pointer; font-family: inherit; transition: all 0.15s;
+  }
+  #checkin-badge { background: rgba(250,204,21,0.16); border: 1px solid rgba(250,204,21,0.45); color: #fde047; }
+  #checkin-badge:hover { background: rgba(250,204,21,0.28); }
+  #home-mini-btn { background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.24); color: #f8fafc; }
+  #home-mini-btn:hover { background: rgba(56,189,248,0.28); }
+  #time-pill { display: flex; align-items: center; gap: 5px; font-size: 11px; color: #e2e8f0; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); border-radius: 99px; padding: 2px 8px; }
+  #time-slider { width: 68px; accent-color: #38bdf8; cursor: pointer; }
+  #time-readout { font-variant-numeric: tabular-nums; font-weight: 600; color: #7dd3fc; }
+
+  #checkin-panel { position: fixed; top: 118px; left: 14px; z-index: 25; width: 248px; padding: 10px; display: none; }
+  #checkin-panel.open { display: block; }
+  #checkin-panel .ci-hdr { font-size: 12px; font-weight: 700; color: #fde047; margin-bottom: 7px; display: flex; justify-content: space-between; }
+  #checkin-list { display: flex; flex-direction: column; gap: 4px; max-height: 280px; overflow-y: auto; }
+  .ci-item { display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); color: #e2e8f0; border-radius: 7px; padding: 5px 9px; font-size: 11.5px; cursor: pointer; font-family: inherit; }
+  .ci-item:hover { background: rgba(56,189,248,0.22); border-color: rgba(56,189,248,0.5); }
+  .ci-item.done { color: #86efac; border-color: rgba(74,222,128,0.35); background: rgba(34,197,94,0.12); }
+  .ci-go { font-size: 10.5px; color: #7dd3fc; }
+
+  #minimap-wrap { position: fixed; top: 14px; right: 14px; z-index: 20; padding: 8px; width: 230px; transition: opacity 0.3s; }
+  #minimap-header { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; color: #cbd5e1; margin-bottom: 6px; white-space: nowrap; }
+  #coord-readout { background: rgba(56,189,248,0.2); border: 1px solid rgba(56,189,248,0.4); color: #bae6fd; padding: 1px 6px; border-radius: 5px; font-size: 10.5px; font-weight: 600; flex-shrink: 0; }
+  #minimap { width: 214px; height: 128px; border-radius: 7px; display: block; background: #1e293b; cursor: pointer; }
+
+  #loc-banner { position: fixed; top: 108px; left: 50%; transform: translateX(-50%) translateY(-6px); z-index: 20; padding: 7px 16px; text-align: center; pointer-events: none; max-width: 420px; opacity: 0; transition: opacity 0.28s ease, transform 0.28s ease; }
+  #loc-banner.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #loc-banner .loc-name { font-size: 15px; font-weight: 700; color: #fef08a; }
+  #loc-banner .loc-desc { font-size: 11.5px; color: #e2e8f0; margin-top: 2px; }
+
+  #crosshair { position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; transform: translate(-50%, -50%); border-radius: 50%; background: rgba(255,255,255,0.78); box-shadow: 0 0 4px rgba(0,0,0,0.8); pointer-events: none; z-index: 15; display: none; }
+
+  #hud-bottom { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 7px; max-width: calc(100vw - 24px); transition: opacity 0.3s; }
+  #teleport-bar { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 5px; padding: 6px 8px; max-width: calc(100vw - 28px); scrollbar-width: none; }
+  #teleport-bar::-webkit-scrollbar { display: none; }
+  #toolbar { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; padding: 6px 10px; }
+  .btn { background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.16); color: #f1f5f9; border-radius: 8px; padding: 5px 9px; font-size: 11.5px; cursor: pointer; white-space: nowrap; transition: all 0.15s ease; font-family: inherit; }
+  .btn:hover { background: rgba(56,189,248,0.28); border-color: rgba(56,189,248,0.55); }
+  .btn.active { background: #0284c7; border-color: #38bdf8; color: #fff; font-weight: 600; }
+  .sep { width: 1px; background: rgba(255,255,255,0.18); margin: 2px 2px; }
+
+  #hud-help { position: fixed; bottom: 14px; left: 14px; z-index: 18; padding: 8px 11px; font-size: 10.5px; color: #cbd5e1; line-height: 1.55; transition: opacity 0.3s; }
+  #hud-help kbd { background: rgba(255,255,255,0.15); border-radius: 4px; padding: 1px 5px; font-size: 10px; color: #fff; font-family: inherit; }
+  @media (max-width: 1160px) {
+    #hud-help { display: none; }
+    #minimap-wrap { width: 186px; }
+    #minimap { width: 170px; height: 102px; }
+  }
+
+  /* ===== Cinematic Genshin-Style Live 3D Homepage Overlay ===== */
+  #start-overlay {
+    position: fixed; inset: 0; z-index: 40;
+    pointer-events: none;
+    background: linear-gradient(90deg, rgba(10, 18, 34, 0.72) 0%, rgba(10, 18, 34, 0.34) 36%, rgba(10, 18, 34, 0.0) 64%);
+    display: flex; align-items: center; justify-content: flex-start;
+    padding: 28px 34px;
+    transition: opacity 0.4s ease;
+  }
+  #start-overlay.hidden { opacity: 0; pointer-events: none !important; }
+  #start-overlay:not(.hidden) #home-panel { pointer-events: auto; }
+
+  #home-panel {
+    width: 356px; max-width: calc(100vw - 48px);
+    padding: 24px 22px 20px;
+    background: linear-gradient(155deg, rgba(15, 25, 48, 0.78), rgba(22, 34, 62, 0.64));
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 18px;
+    box-shadow: 0 20px 52px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+  .home-badge-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .home-motto { font-size: 11px; color: #fde047; letter-spacing: 1.6px; font-weight: 700; }
+  .home-ver { font-size: 10px; padding: 2px 7px; border-radius: 99px; background: linear-gradient(135deg, rgba(244,114,182,0.42), rgba(56,189,248,0.42)); border: 1px solid rgba(255,255,255,0.32); color: #fff; font-weight: 600; }
+  #home-panel h2 { font-size: 24px; font-weight: 800; line-height: 1.25; letter-spacing: 0.4px; text-shadow: 0 2px 10px rgba(0,0,0,0.4); }
+  #home-panel .home-sub { font-size: 12px; color: #cbd5e1; margin-top: 5px; line-height: 1.5; margin-bottom: 16px; }
+
+  .home-sec-label { font-size: 11px; font-weight: 700; color: #94a3b8; letter-spacing: 0.8px; margin: 12px 0 6px; display: flex; align-items: center; justify-content: space-between; }
+  .hero-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .hero-card {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 11px; padding: 9px 10px; text-align: left; cursor: pointer; color: #f1f5f9;
+    transition: all 0.18s ease; font-family: inherit;
+  }
+  .hero-card:hover { background: rgba(56, 189, 248, 0.22); border-color: rgba(125, 211, 252, 0.65); }
+  .hero-card.active {
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.36), rgba(99, 102, 241, 0.36));
+    border-color: #7dd3fc;
+    box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+  }
+  .hero-card .hc-title { font-size: 13px; font-weight: 700; display: block; }
+  .hero-card .hc-sub { font-size: 10.5px; color: #cbd5e1; display: block; margin-top: 2px; }
+
+  .pill-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .pill-row.cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .pill-btn {
+    background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #e2e8f0; border-radius: 8px; padding: 6px 4px; font-size: 11px; cursor: pointer; font-family: inherit;
+    transition: all 0.15s ease; white-space: nowrap; text-align: center;
+  }
+  .pill-btn:hover { background: rgba(56, 189, 248, 0.22); }
+  .pill-btn.active { background: #0284c7; border-color: #7dd3fc; color: #fff; font-weight: 600; }
+
+  #start-btn {
+    width: 100%; margin-top: 18px;
+    background: linear-gradient(135deg, #0ea5e9 0%, #3b82f6 52%, #6366f1 100%);
+    border: 1px solid rgba(255,255,255,0.35); color: #fff;
+    padding: 12px 24px; border-radius: 12px; font-size: 15px; font-weight: 800; letter-spacing: 0.8px;
+    cursor: pointer; font-family: inherit;
+    box-shadow: 0 10px 26px rgba(37, 99, 235, 0.48);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+  #start-btn:hover { transform: translateY(-1px) scale(1.015); box-shadow: 0 14px 32px rgba(56, 189, 248, 0.56); }
+
+  .home-footer-hint {
+    margin-top: 11px; font-size: 10.5px; color: #cbd5e1; text-align: center; opacity: 0.9;
+  }
+  #home-orbit-hint {
+    position: fixed; right: 26px; bottom: 22px; z-index: 42;
+    padding: 7px 14px; font-size: 11.5px; color: #f8fafc;
+    background: rgba(15, 23, 42, 0.56);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 99px; backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    pointer-events: none; transition: opacity 0.35s ease;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.28);
+  }
+  body:not(.on-home) #home-orbit-hint { opacity: 0; }
+  .label-tag {
+    position: fixed; pointer-events: none; z-index: 10;
+    font-size: 11.5px; font-weight: 600; color: #fff;
+    background: rgba(15,23,42,0.72); border: 1px solid rgba(255,255,255,0.24);
+    padding: 2px 7px; border-radius: 6px; white-space: nowrap;
+    transform: translate(-50%, -100%);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.85);
+    transition: opacity 0.2s;
+  }
+</style>
+</head>
+<body class="on-home">
+<div id="canvas-container"></div>
+<div id="labels-layer"></div>
+<div id="crosshair"></div>
+
+<button id="photo-exit" onclick="togglePhotoMode()">📷 退出拍照模式 (H)</button>
+
+<div id="hud-title" class="hud-card hud-hideable hud-ingame">
+  <h1><span class="dot"></span>镇平县第一高级中学<span class="ver">v28 三号楼全实景进班版</span></h1>
+  <p>2025.09 卫星影像 + 实景照片 1:1 精修 · 求有知健体 达喻事明理</p>
+  <div class="title-actions">
+    <button id="home-mini-btn" onclick="openHome()" title="返回动态选角主页">🏠 主页</button>
+    <button id="checkin-badge" onclick="toggleCheckInPanel()">🏅 打卡 0/10</button>
+    <label id="time-pill" title="拖动调节实时日照时间">
+      ☀️ <input id="time-slider" type="range" min="6" max="22" step="0.1" value="10.5" oninput="applyTimeOfDay(parseFloat(this.value))" />
+      <span id="time-readout">10:30</span>
+    </label>
+  </div>
+</div>
+
+<div id="checkin-panel" class="hud-card hud-hideable hud-ingame">
+  <div class="ci-hdr"><span>校园 10 大地标打卡清单</span><span style="cursor:pointer" onclick="toggleCheckInPanel()">✕</span></div>
+  <div id="checkin-list"></div>
+</div>
+
+<div id="minimap-wrap" class="hud-card hud-hideable hud-ingame">
+  <div id="minimap-header">
+    <span>小地图 · 点击传送</span>
+    <span id="coord-readout">北门</span>
+  </div>
+  <canvas id="minimap" width="214" height="128"></canvas>
+</div>
+
+<div id="loc-banner" class="hud-card hud-hideable hud-ingame">
+  <div class="loc-name" id="loc-name">北门主广场</div>
+  <div class="loc-desc" id="loc-desc">镇平一高主入口，毗邻平安大道</div>
+</div>
+
+<div id="hud-help" class="hud-card hud-hideable hud-ingame">
+  <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 行走 &nbsp; <kbd>Shift</kbd> 疾跑 &nbsp; <kbd>Space</kbd> 跳跃 &nbsp; <kbd>E</kbd> 挥手 &nbsp; <kbd>R</kbd> 欢呼 &nbsp; <kbd>F</kbd> 坐下 &nbsp; <kbd>C</kbd> 换角<br/>
+  拖动旋转 &nbsp; 滚轮缩放 &nbsp; <kbd>V</kbd> 视角 &nbsp; <kbd>N</kbd> 切换天气 &nbsp; <kbd>H</kbd> 拍照
+</div>
+
+<div id="hud-bottom" class="hud-hideable hud-ingame">
+  <div id="teleport-bar" class="hud-card"></div>
+  <div id="toolbar" class="hud-card">
+    <button class="btn" id="btn-first" onclick="setViewMode('first')">第一人称</button>
+    <button class="btn active" id="btn-third" onclick="setViewMode('third')">第三人称</button>
+    <button class="btn" id="btn-drone" onclick="setViewMode('drone')">航拍俯瞰</button>
+    <span class="sep"></span>
+    <button class="btn" id="btn-hero" onclick="swapHero()">🎭 换角</button>
+    <button class="btn" id="btn-wave" onclick="triggerWave()">👋 挥手</button>
+    <button class="btn" id="btn-cheer" onclick="triggerCheer()">✨ 欢呼</button>
+    <button class="btn" id="btn-sit" onclick="toggleSit()">🪑 坐下</button>
+    <span class="sep"></span>
+    <button class="btn active" id="btn-day" onclick="setTimeMode('day')">白天</button>
+    <button class="btn" id="btn-sunset" onclick="setTimeMode('sunset')">黄昏</button>
+    <button class="btn" id="btn-night" onclick="setTimeMode('night')">夜晚</button>
+    <span class="sep"></span>
+    <button class="btn" id="btn-rain" onclick="toggleWeatherMode('rain')">🌧️ 细雨</button>
+    <button class="btn" id="btn-storm" onclick="toggleWeatherMode('storm')">⛈️ 暴风雨</button>
+    <button class="btn" id="btn-snow" onclick="toggleWeatherMode('snow')">❄️ 下雪</button>
+    <button class="btn" id="btn-sakura" onclick="toggleWeatherMode('sakura')">🌸 飞花</button>
+    <span class="sep"></span>
+    <button class="btn" id="btn-labels" onclick="toggleLabels()">标签 ✓</button>
+    <button class="btn" id="btn-beacons" onclick="toggleBeacons()">打卡光环</button>
+    <button class="btn" id="btn-sat" onclick="toggleSatellite()">卫星对照</button>
+    <button class="btn active" id="btn-quality" onclick="toggleQuality()">高画质</button>
+    <button class="btn" id="btn-audio" onclick="toggleAudio()">音效 🔇</button>
+    <button class="btn" onclick="togglePhotoMode()">拍照</button>
+    <button class="btn" onclick="captureSnapshot()">截图</button>
+    <button class="btn" onclick="resetLockHelp()">锁鼠</button>
+  </div>
+</div>
+
+<!-- ===== Cinematic Genshin-Style Live 3D Homepage ===== -->
+<div id="start-overlay">
+  <div id="home-panel">
+    <div class="home-badge-row">
+      <span class="home-motto">求有知健体 · 达喻事明理</span>
+      <span class="home-ver">v28 三号楼全实景进班版</span>
+    </div>
+    <h2>镇平县第一高级中学<br/>3D 开放校园</h2>
+    <p class="home-sub">实时动态实景校园 · 左侧自选二次元主角与天时天气，右侧即刻预览北门广场实况！</p>
+
+    <div class="home-sec-label"><span>选择漫游主角</span><span style="color:#7dd3fc">可随时按 C 切换</span></div>
+    <div class="hero-grid">
+      <button class="hero-card active" id="hero-boy" onclick="selectHero(false)">
+        <span class="hc-title">🧑‍🎓 清风少年</span>
+        <span class="hc-sub">VRoid 真骨骼 · 完整表情与发丝物理</span>
+      </button>
+      <button class="hero-card" id="hero-girl" onclick="selectHero(true)">
+        <span class="hc-title">👩‍🎓 明月少女</span>
+        <span class="hc-sub">VRoid 真骨骼 · 灵动眨眼与自然步态</span>
+      </button>
+    </div>
+
+    <div class="home-sec-label"><span>实时天时与多天气氛围预览</span></div>
+    <div class="pill-row cols-3">
+      <button class="pill-btn active" id="hw-day" onclick="homeWeather('day')">☀️ 晴日</button>
+      <button class="pill-btn" id="hw-sunset" onclick="homeWeather('sunset')">🌇 黄昏</button>
+      <button class="pill-btn" id="hw-night" onclick="homeWeather('night')">🌙 夜景</button>
+      <button class="pill-btn" id="hw-storm" onclick="homeWeather('storm')">⛈️ 暴风雨</button>
+      <button class="pill-btn" id="hw-snow" onclick="homeWeather('snow')">❄️ 下雪</button>
+      <button class="pill-btn" id="hw-sakura" onclick="homeWeather('sakura')">🌸 飞花</button>
+    </div>
+
+    <div class="home-sec-label"><span>默认漫游视角</span></div>
+    <div class="pill-row cols-3">
+      <button class="pill-btn active" id="hv-third" onclick="homeSetView('third')">第三人称</button>
+      <button class="pill-btn" id="hv-first" onclick="homeSetView('first')">第一人称</button>
+      <button class="pill-btn" id="hv-drone" onclick="homeSetView('drone')">航拍俯瞰</button>
+    </div>
+
+    <div class="home-sec-label"><span>选择出发地标</span></div>
+    <div class="pill-row">
+      <button class="pill-btn active" id="hs-north_gate" onclick="homeSetSpawn('north_gate')">北门广场</button>
+      <button class="pill-btn" id="hs-building_no3" onclick="homeSetSpawn('building_no3')">三号教学楼</button>
+      <button class="pill-btn" id="hs-lake" onclick="homeSetSpawn('lake')">新月湖</button>
+      <button class="pill-btn" id="hs-library" onclick="homeSetSpawn('library')">图书馆</button>
+    </div>
+
+    <button id="start-btn" onclick="startExplore()">踏入校园 · 开始漫游</button>
+    <div class="home-footer-hint">WASD 移动 · Shift 疾跑 · Space 跳跃 · E 挥手 · R 欢呼 · F 坐下 · N 切天气 · H 拍照</div>
+  </div>
+</div>
+<div id="home-orbit-hint">🖱️ 拖动右侧画面 360° 欣赏主角 · 滚轮缩放特写</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/addons/",
+    "@pixiv/three-vrm": "./vendor/three-vrm.module.min.js"
+  }
+}
+</script>
+<script type="module" src="./js/boot.js?v=28b"></script>
+</body>
+</html>
