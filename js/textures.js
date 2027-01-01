@@ -3135,6 +3135,163 @@
     return tex;
   }
 
+  // 1. 图书馆实木书架 + 满架彩色精装书脊高清贴图
+  function createBookshelfTexture() {
+    const w = 512, h = 512;
+    const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h;
+    const ctx = cvs.getContext('2d');
+    const rng = makeRng(8321);
+    ctx.fillStyle = '#3b2416'; ctx.fillRect(0, 0, w, h);
+
+    const rows = 5;
+    const rowH = h / rows;
+    const bookColors = ['#b91c1c', '#1d4ed8', '#047857', '#d97706', '#7c3aed', '#0f766e', '#be185d', '#334155', '#e2e8f0', '#92400e', '#0369a1'];
+    for (let r = 0; r < rows; r++) {
+      const y0 = r * rowH;
+      // 书架隔板暗影背景
+      const bg = ctx.createLinearGradient(0, y0, 0, y0 + rowH);
+      bg.addColorStop(0, '#1e120b'); bg.addColorStop(0.35, '#2f1c11'); bg.addColorStop(1, '#26160d');
+      ctx.fillStyle = bg; ctx.fillRect(10, y0 + 8, w - 20, rowH - 16);
+
+      // 逐本绘制高低错落、色彩丰富的精装书脊与书名横条
+      let bx = 16;
+      while (bx < w - 28) {
+        if (rng() < 0.08) { bx += 12 + rng() * 16; continue; }
+        const bw = 11 + Math.floor(rng() * 15);
+        const bh = rowH * (0.58 + rng() * 0.28);
+        const by = y0 + rowH - 10 - bh;
+        ctx.fillStyle = bookColors[Math.floor(rng() * bookColors.length)];
+        ctx.fillRect(bx, by, bw, bh);
+        // 书脊高光边与暗缝
+        ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(bx + 1, by, 2, bh);
+        ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(bx + bw - 2, by, 2, bh);
+        // 烫金/白色书脊标签条
+        ctx.fillStyle = rng() > 0.45 ? 'rgba(255,248,220,0.72)' : 'rgba(250,204,21,0.72)';
+        ctx.fillRect(bx + 2, by + bh * 0.18, bw - 4, 4);
+        ctx.fillRect(bx + 3, by + bh * 0.74, bw - 6, 3);
+        bx += bw + 1;
+      }
+      // 实木横隔板
+      ctx.fillStyle = '#8b5a2b'; ctx.fillRect(0, y0 + rowH - 10, w, 10);
+      ctx.fillStyle = '#a97442'; ctx.fillRect(0, y0 + rowH - 10, w, 3);
+    }
+    // 左右木框立板
+    ctx.fillStyle = '#7c4d25';
+    ctx.fillRect(0, 0, 12, h); ctx.fillRect(w - 12, 0, 12, h);
+
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+    return tex;
+  }
+
+  // 2. 第一学生餐厅明档发光菜牌灯箱贴图
+  function createCanteenMenuBoardTexture(title, accentHex, items) {
+    const w = 1024, h = 280;
+    const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h;
+    const ctx = cvs.getContext('2d');
+    const bg = ctx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, '#1e293b'); bg.addColorStop(1, '#0f172a');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = accentHex || '#dc2626';
+    ctx.fillRect(0, 0, w, 86);
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 6; ctx.strokeRect(6, 6, w - 12, h - 12);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 46px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(title, w / 2, 46);
+
+    const list = items || ['招牌牛肉面 ¥10', '河南特色烩面 ¥9', '番茄鸡蛋面 ¥8', '营养两荤一素 ¥10'];
+    const cols = 2;
+    ctx.textAlign = 'left';
+    list.forEach((txt, i) => {
+      const col = i % cols, row = Math.floor(i / cols);
+      const tx = 48 + col * 480;
+      const ty = 140 + row * 72;
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath(); ctx.arc(tx - 16, ty, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 34px "Microsoft YaHei", sans-serif';
+      ctx.fillText(txt, tx, ty + 2);
+    });
+
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+    return tex;
+  }
+
+  // 3. 学术报告厅大礼堂 LED 主舞台巨幕贴图
+  function createAuditoriumScreenTexture() {
+    const w = 1024, h = 512;
+    const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h;
+    const ctx = cvs.getContext('2d');
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#7f1d1d');
+    bg.addColorStop(0.5, '#b91c1c');
+    bg.addColorStop(1, '#450a0a');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+
+    // 放射庆典金光
+    const glow = ctx.createRadialGradient(512, 230, 30, 512, 230, 460);
+    glow.addColorStop(0, 'rgba(254,240,138,0.34)');
+    glow.addColorStop(1, 'rgba(254,240,138,0.0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 10; ctx.strokeRect(22, 22, w - 44, h - 44);
+    ctx.strokeStyle = 'rgba(254,240,138,0.45)'; ctx.lineWidth = 3; ctx.strokeRect(36, 36, w - 72, h - 72);
+
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fef08a';
+    ctx.font = 'bold 64px "Microsoft YaHei", "SimHei", sans-serif';
+    ctx.fillText('镇平县第一高级中学', 512, 162);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 52px "Microsoft YaHei", sans-serif';
+    ctx.fillText('学 术 报 告 厅', 512, 258);
+
+    ctx.fillStyle = '#fde68a';
+    ctx.font = 'bold 34px "Microsoft YaHei", sans-serif';
+    ctx.fillText('求 有 知 健 体   ·   达 喻 事 明 理', 512, 358);
+
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+    return tex;
+  }
+
+  // 4. 室内抛光暖白大理石瓷砖地面贴图（图书馆/大礼堂大厅）
+  function createMarbleFloorTexture(repX = 8, repY = 8) {
+    const s = 512;
+    const cvs = document.createElement('canvas'); cvs.width = s; cvs.height = s;
+    const ctx = cvs.getContext('2d');
+    const rng = makeRng(4419);
+    ctx.fillStyle = '#ebe6dc'; ctx.fillRect(0, 0, s, s);
+
+    // 淡雅大理石纹理
+    ctx.strokeStyle = 'rgba(168,158,142,0.22)'; ctx.lineWidth = 3;
+    for (let i = 0; i < 28; i++) {
+      const x0 = rng() * s, y0 = rng() * s;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.bezierCurveTo(x0 + 80, y0 + (rng() - 0.5) * 90, x0 + 160, y0 + (rng() - 0.5) * 90, x0 + 240, y0 + (rng() - 0.5) * 70);
+      ctx.stroke();
+    }
+    // 2x2 大理石砖缝
+    ctx.strokeStyle = 'rgba(130,122,110,0.34)'; ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, s - 4, s - 4);
+    ctx.beginPath();
+    ctx.moveTo(s / 2, 0); ctx.lineTo(s / 2, s);
+    ctx.moveTo(0, s / 2); ctx.lineTo(s, s / 2);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(cvs);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repX, repY);
+    tex.anisotropy = maxAniso;
+    return tex;
+  }
+
   window.ZPYG_TEX = {
     setMaxAnisotropy,
     createMasonryWallBundle,
@@ -3203,6 +3360,10 @@
     createSparkleStarTexture,
     createSoftDustTexture,
     createWindRingTexture,
+    createBookshelfTexture,
+    createCanteenMenuBoardTexture,
+    createAuditoriumScreenTexture,
+    createMarbleFloorTexture,
     createSignTexture
   };
 })();

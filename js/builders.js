@@ -69,6 +69,8 @@
     const acPositions = [];
     const sunshadePositions = [];
     const sillPositions = [];
+    const winBayPositions = []; // 真 3D 凹槽窗框合批队列（彻底取代贴纸盒！）
+    const indoorPhysicsList = []; // 多栋可进入建筑统一物理与防穿墙镜头注册表
 
     function addBoxCollider(cx, cz, sx, sz, h = 20, rotY = 0) {
       if (Math.abs(rotY) < 0.01) {
@@ -618,27 +620,23 @@
       const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rotY;
       addAOSkirt(cx, cz, w, d, rotY);
 
-      const m = mat.clone();
-      const repX = Math.max(1, Math.round(Math.max(w, d) / 24));
-      ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap'].forEach((k) => {
-        if (m[k]) { m[k] = m[k].clone(); m[k].needsUpdate = true; m[k].repeat.set(repX, 1); }
-      });
-      windowEmissiveMats.push(m);
+      // 实体砖石主体外墙（不再把扁平窗户贴图糊满方块，所有窗户全部改为真实 3D 立体凹窗组件！）
+      const wallMat = pMat.clone ? pMat : masonryPinkMat;
 
       // Stepped Stone Foundation Plinth
       const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 1.1, 0.95, d + 1.1), stonePlinthMat);
       plinth.position.y = 0.475; plinth.receiveShadow = true; g.add(plinth);
 
-      // Recessed Core Glazed/Masonry Body (windows sit physically recessed behind outer piers & spandrel aprons!)
-      const body = new THREE.Mesh(new THREE.BoxGeometry(w, height, d), [m, m, roofColorMat, roofColorMat, m, m]);
+      // Solid Masonry Core Body (windows protrude & recess physically with real frames, mullions & glass!)
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, height, d), [wallMat, wallMat, roofColorMat, roofColorMat, wallMat, wallMat]);
       body.position.y = height / 2 + 0.35; body.castShadow = true; body.receiveShadow = true; g.add(body);
 
       const topY = height + 0.35;
       const floorH = height / floors;
 
-      // TRUE 3D PROTRUDING MASONRY HORIZONTAL SPANDREL BANDS + FLOOR SLAB LEDGES (recesses EVERY window 0.28m deep!)
-      const spandrelGeo = new THREE.BoxGeometry(w + 0.56, 0.62, d + 0.56);
-      const slabTrimGeo = new THREE.BoxGeometry(w + 0.82, 0.22, d + 0.82);
+      // TRUE 3D PROTRUDING MASONRY HORIZONTAL SPANDREL BANDS + FLOOR SLAB LEDGES (recesses EVERY window deep!)
+      const spandrelGeo = new THREE.BoxGeometry(w + 0.56, 0.58, d + 0.56);
+      const slabTrimGeo = new THREE.BoxGeometry(w + 0.84, 0.22, d + 0.84);
       for (let f = 1; f < floors; f++) {
         const fy = 0.35 + f * floorH;
         const sp = new THREE.Mesh(spandrelGeo, pMat); sp.position.y = fy - 0.14; sp.castShadow = true; sp.receiveShadow = true;
@@ -646,38 +644,76 @@
         g.add(sp, tr);
       }
 
-      // TRUE 3D PROTRUDING MASONRY VERTICAL PIERS BETWEEN EVERY BAY (~5.8m spacing!)
-      const pCount = Math.max(3, Math.round(w / 5.8));
+      // TRUE 3D PROTRUDING MASONRY VERTICAL PIERS BETWEEN EVERY BAY (~5.4m spacing!)
+      const pCount = Math.max(3, Math.round(w / 5.4));
       for (let i = 0; i <= pCount; i++) {
         const ox = -w / 2 + (w * i) / pCount;
         const isEnd = (i === 0 || i === pCount);
-        const pierW = isEnd ? 1.05 : 0.68;
-        const pierD = isEnd ? 0.56 : 0.42;
+        const pierW = isEnd ? 1.05 : 0.66;
+        const pierD = isEnd ? 0.56 : 0.44;
         const pf = new THREE.Mesh(new THREE.BoxGeometry(pierW, height + 0.35, pierD), pMat);
         pf.position.set(ox, height / 2 + 0.45, d / 2 + pierD * 0.38); pf.castShadow = true; pf.receiveShadow = true;
         const pb = pf.clone(); pb.position.z = -d / 2 - pierD * 0.38;
         g.add(pf, pb);
       }
 
-      // Queue Pooled Instanced 3D Window Sunshade Eyebrows, Marble Window Sills & 3D AC Outdoor Units!
+      // Queue Pooled Instanced TRUE 3D Recessed Window Assemblies (Frames + Mullions + Glass + Interior Depth!)
       const cosR = Math.cos(rotY), sinR = Math.sin(rotY);
-      if (w > 18 && floors >= 3) {
-        const bays = Math.min(12, Math.max(3, Math.floor(w / 5.8)));
-        for (let b = 0; b < bays; b++) {
-          const lx = -w * 0.45 + (w * 0.90) * ((b + 0.5) / bays);
-          for (let f = 1; f < floors; f++) {
-            const topEdgeY = 0.35 + f * floorH - 0.52;
-            const botSillY = 0.35 + (f - 1) * floorH + 0.85;
+      const winH = Math.min(2.05, floorH * 0.58);
+      if (w > 12 && floors >= 2) {
+        const baySpan = w / pCount;
+        const winW = Math.max(1.8, Math.min(3.4, baySpan - 1.35));
+        for (let b = 0; b < pCount; b++) {
+          const lx = -w / 2 + (b + 0.5) * baySpan;
+          for (let f = 0; f < floors; f++) {
+            const winCY = 0.35 + f * floorH + floorH * 0.52;
+            const topEdgeY = winCY + winH * 0.5 + 0.14;
+            const botSillY = winCY - winH * 0.5 - 0.10;
             [-1, 1].forEach((side) => {
-              const lz = side * (d / 2 + 0.34);
-              sunshadePositions.push({ x: cx + lx * cosR + lz * sinR, y: topEdgeY, z: cz - lx * sinR + lz * cosR, rotY });
-              sillPositions.push({ x: cx + lx * cosR + lz * sinR, y: botSillY, z: cz - lx * sinR + lz * cosR, rotY });
-              if ((b + f) % 2 === 0 && !isDorm) {
-                // Mount AC outdoor units cleanly centered on SOLID masonry piers between windows (NEVER blocking glass!)
-                const pierX = -w / 2 + (w * Math.max(1, Math.min(pCount - 1, Math.round((b + 1) * (pCount / (bays + 1)))))) / pCount;
-                const acLz = side * (d / 2 + 0.48);
-                acPositions.push({ x: cx + pierX * cosR + acLz * sinR, y: botSillY + 0.36, z: cz - pierX * sinR + acLz * cosR, rotY, side });
+              // 跳过一楼正门入口区域，留给立体门厅！
+              if (hasEntrance && f === 0 && side === 1 && Math.abs(lx) < Math.min(5.6, w * 0.18)) return;
+              const lz = side * (d / 2 + 0.04);
+              winBayPositions.push({
+                x: cx + lx * cosR + lz * sinR,
+                y: winCY,
+                z: cz - lx * sinR + lz * cosR,
+                rotY: rotY + (side === 1 ? 0 : Math.PI),
+                w: winW,
+                h: winH
+              });
+              if (f >= 1) {
+                const lzTrim = side * (d / 2 + 0.30);
+                sunshadePositions.push({ x: cx + lx * cosR + lzTrim * sinR, y: topEdgeY, z: cz - lx * sinR + lzTrim * cosR, rotY });
+                sillPositions.push({ x: cx + lx * cosR + lzTrim * sinR, y: botSillY, z: cz - lx * sinR + lzTrim * cosR, rotY });
               }
+              if (f >= 1 && (b + f) % 2 === 0 && !isDorm && b < pCount - 1) {
+                const pierX = -w / 2 + (b + 1) * baySpan;
+                const acLz = side * (d / 2 + 0.46);
+                acPositions.push({ x: cx + pierX * cosR + acLz * sinR, y: botSillY + 0.34, z: cz - pierX * sinR + acLz * cosR, rotY, side });
+              }
+            });
+          }
+        }
+      }
+      // 山墙端面同样布置真 3D 凹窗，四周无死角！
+      if (d > 13 && floors >= 2) {
+        const endBays = Math.max(2, Math.round(d / 6.2));
+        const endSpan = d / endBays;
+        const endWinW = Math.max(1.6, Math.min(2.9, endSpan - 1.5));
+        for (let b = 0; b < endBays; b++) {
+          const lz = -d / 2 + (b + 0.5) * endSpan;
+          for (let f = 0; f < floors; f++) {
+            const winCY = 0.35 + f * floorH + floorH * 0.52;
+            [-1, 1].forEach((side) => {
+              const lx = side * (w / 2 + 0.04);
+              winBayPositions.push({
+                x: cx + lx * cosR + lz * sinR,
+                y: winCY,
+                z: cz - lx * sinR + lz * cosR,
+                rotY: rotY + (side === 1 ? Math.PI / 2 : -Math.PI / 2),
+                w: endWinW,
+                h: winH
+              });
             });
           }
         }
@@ -1217,7 +1253,7 @@
     buildArchitecturalBlock({ u: 0.178, v: 0.232, du: 0.044, dv: 0.062, height: 29, floors: 9, mat: baseTowerMat, pMat: masonryPinkMat, isDorm: true });
     registerLandmark('admin', '西北高层综合公寓', '10–11 层暖红砖高层建筑群，配立体分户阳台与屋顶太阳能', 0.145, 0.295, 0, 38, true, 0.135, 0.230);
 
-    // Fan-Shaped Auditorium + REAL-TIME ANIMATED 3D CLOCK TOWER
+    // Fan-Shaped Grand Auditorium (FULLY ENTERABLE!) + REAL-TIME ANIMATED 3D CLOCK TOWER
     (function buildAuditoriumAndClockTower() {
       const cx = uvToX(0.392), cz = uvToZ(0.376);
       const g = new THREE.Group(); g.position.set(cx, 0, cz);
@@ -1226,18 +1262,16 @@
       const sh = new THREE.Shape();
       sh.moveTo(-47, -20); sh.quadraticCurveTo(-18, 22, 46, 20); sh.lineTo(48, -20); sh.closePath();
 
-      // Solid recessed dark-glass curtain lobby wall seated cleanly inside the white colonnade!
-      const bodyGeo = new THREE.ExtrudeGeometry(sh, { depth: 13.8, bevelEnabled: false }); bodyGeo.rotateX(-Math.PI / 2);
-      const body = new THREE.Mesh(bodyGeo, creamWhiteMat); body.position.y = 0.5; body.scale.set(0.955, 1, 0.90); body.castShadow = true; body.receiveShadow = true;
-      const lobbyGlass = new THREE.Mesh(bodyGeo, darkGlassMat); lobbyGlass.position.y = 0.5; lobbyGlass.scale.set(0.962, 0.86, 0.91);
-      const steps = new THREE.Mesh(new THREE.BoxGeometry(62, 0.6, 5.2), stonePlinthMat); steps.position.set(2, 0.3, 21.8);
+      // 屋顶檐口与金属肋屋顶保持标志性扇形外观（高悬在 y=14.1m 之上，下方留出完整挑高可进入礼堂大厅！）
+      const steps = new THREE.Mesh(new THREE.BoxGeometry(62, 0.22, 5.2), stonePlinthMat); steps.position.set(2, 0.11, 19.6); steps.receiveShadow = true;
       const fasciaGeo = new THREE.ExtrudeGeometry(sh, { depth: 1.9, bevelEnabled: true, bevelThickness: 0.5, bevelSize: 1.8, bevelSegments: 2 }); fasciaGeo.rotateX(-Math.PI / 2);
       const fascia = new THREE.Mesh(fasciaGeo, terracottaOrangeMat); fascia.position.y = 14.1; fascia.castShadow = true;
       const roofGeo = new THREE.ExtrudeGeometry(sh, { depth: 1.2, bevelEnabled: false }); roofGeo.rotateX(-Math.PI / 2);
       const roofMesh = new THREE.Mesh(roofGeo, new THREE.MeshStandardMaterial({ color: 0xe6dfd0, roughness: 0.34, metalness: 0.34, envMapIntensity: 1.3 }));
-      roofMesh.position.y = 16.0; roofMesh.castShadow = true; g.add(body, lobbyGlass, steps, fascia, roofMesh);
+      roofMesh.position.y = 16.0; roofMesh.castShadow = true;
+      g.add(steps, fascia, roofMesh);
 
-      // Clip every roof metal rib strictly to the EXACT curved fan boundary (eliminates ALL overhanging floating beams!)
+      // Clip every roof metal rib strictly to the EXACT curved fan boundary
       const ribMat = new THREE.MeshStandardMaterial({ color: 0xc59a74, roughness: 0.42, metalness: 0.38 });
       const shPts = sh.getPoints(72);
       for (let rx = -30; rx <= 40; rx += 11) {
@@ -1260,19 +1294,217 @@
           g.add(rib);
         }
       }
-      for (let t = 0.06; t <= 0.94; t += 0.065) {
+      // 外圈白色通高柱廊（南侧正门入口 lx ≈ +10 留空方便自由进出！）
+      for (let t = 0.04; t <= 0.96; t += 0.055) {
         const p = sh.getPoint(t);
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, 13.6, 12), creamWhiteMat);
-        col.position.set(p.x, 7.0, -p.y); col.castShadow = true; g.add(col);
+        const wz = -p.y;
+        if (wz > 14.0 && Math.abs(p.x - 10.0) < 4.5) continue;
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, 13.8, 12), creamWhiteMat);
+        col.position.set(p.x, 7.0, wz); col.castShadow = true; g.add(col);
       }
-      scene.add(g); addBoxCollider(cx, cz, 94, 42, 18, 0);
+
+      // ===== 学术报告厅真实可进入精装室内（严丝合缝内嵌于扇形屋顶下：lx ∈ [-8, +28], lz ∈ [-11.2, +16.4]！）=====
+      const hallCX = 10.0, hallW = 36, hallD = 27.6, hallH = 13.8;
+      const hallMinX = hallCX - hallW / 2, hallMaxX = hallCX + hallW / 2;
+      const hallMinZ = -11.2, hallMaxZ = 16.4;
+      const audFloorY = 0.20;
+      const audBoxes = [];
+      const addAudBox = (x1, x2, z1, z2, y1 = 0, y2 = hallH) => {
+        audBoxes.push({ minX: Math.min(x1, x2), maxX: Math.max(x1, x2), minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2), minY: y1, maxY: y2 });
+      };
+
+      const marbleAudMat = new THREE.MeshStandardMaterial({ map: T.createMarbleFloorTexture(8, 5), roughness: 0.28, metalness: 0.06 });
+      const audWallMat = new THREE.MeshStandardMaterial({ color: 0xe8dfd2, roughness: 0.78 });
+      const acousticWoodMat = new THREE.MeshStandardMaterial({ color: 0x7a4c2d, roughness: 0.62 });
+      const redCarpetMat = new THREE.MeshStandardMaterial({ color: 0x9f1239, roughness: 0.88 });
+      const velvetRedMat = new THREE.MeshStandardMaterial({ color: 0x881337, roughness: 0.72 });
+      const stageWoodMat = new THREE.MeshStandardMaterial({ color: 0x9a6436, roughness: 0.44, metalness: 0.06 });
+      const audCeilingMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82 });
+      const warmSpotMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfde68a, emissiveIntensity: 1.65, roughness: 0.2 });
+
+      // 礼堂局部容器（相对 hallCX 居中，简化全部坐标并 100% 藏在扇形屋面下方！）
+      const hGrp = new THREE.Group();
+      hGrp.position.x = hallCX;
+      g.add(hGrp);
+
+      // 地面、红毯中轴走道与挑高声学吊顶
+      const audFloor = new THREE.Mesh(new THREE.BoxGeometry(hallW, 0.20, hallD), marbleAudMat);
+      audFloor.position.set(0, 0.10, (hallMinZ + hallMaxZ) * 0.5); audFloor.receiveShadow = true;
+      const centerCarpet = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.03, 18.2), redCarpetMat);
+      centerCarpet.position.set(0, audFloorY + 0.015, 6.8); centerCarpet.receiveShadow = true;
+      const audCeil = new THREE.Mesh(new THREE.BoxGeometry(hallW + 0.6, 0.45, hallD + 0.6), audCeilingMat);
+      audCeil.position.set(0, hallH, (hallMinZ + hallMaxZ) * 0.5);
+      hGrp.add(audFloor, centerCarpet, audCeil);
+
+      const wThick = 0.65;
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(hallW + 0.6, hallH, wThick), acousticWoodMat);
+      backWall.position.set(0, hallH / 2, hallMinZ); backWall.castShadow = true; hGrp.add(backWall);
+      addAudBox(hallMinX - 0.4, hallMaxX + 0.4, hallMinZ - 0.5, hallMinZ + 0.45);
+      [-1, 1].forEach((s) => {
+        const sx = s * (hallW / 2);
+        const sw = new THREE.Mesh(new THREE.BoxGeometry(wThick, hallH, hallD), audWallMat);
+        sw.position.set(sx, hallH / 2, (hallMinZ + hallMaxZ) * 0.5); sw.castShadow = true; hGrp.add(sw);
+        for (let rz = hallMinZ + 2.5; rz <= hallMaxZ - 2.5; rz += 2.6) {
+          const rib = new THREE.Mesh(new THREE.BoxGeometry(0.18, hallH - 2.0, 0.42), acousticWoodMat);
+          rib.position.set(sx - s * 0.36, hallH / 2, rz); hGrp.add(rib);
+        }
+        addAudBox(hallCX + sx - 0.45, hallCX + sx + 0.45, hallMinZ, hallMaxZ);
+      });
+      // 南面入口墙（左右透明幕墙 + 中央 5.4m 宽敞门洞 + 敞开双扇玻璃门 + 门楣）
+      const doorHalf = 2.7;
+      [-1, 1].forEach((s) => {
+        const segW = hallW / 2 - doorHalf;
+        const segCX = s * (doorHalf + segW / 2);
+        const lowerW = new THREE.Mesh(new THREE.BoxGeometry(segW, 1.1, wThick), creamWhiteMat);
+        lowerW.position.set(segCX, 0.55, hallMaxZ);
+        const glassW = new THREE.Mesh(new THREE.BoxGeometry(segW, 9.2, 0.16), clearGlassMat);
+        glassW.position.set(segCX, 5.7, hallMaxZ);
+        const upperW = new THREE.Mesh(new THREE.BoxGeometry(segW, 3.5, wThick), creamWhiteMat);
+        upperW.position.set(segCX, 12.05, hallMaxZ);
+        hGrp.add(lowerW, glassW, upperW);
+        addAudBox(hallCX + segCX - segW / 2, hallCX + segCX + segW / 2, hallMaxZ - 0.4, hallMaxZ + 0.4);
+        const openDoor = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.8, 1.35), clearGlassMat);
+        openDoor.position.set(s * (doorHalf - 0.08), 2.1, hallMaxZ + 0.72);
+        const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.9, 0.12), silverMetalMat);
+        doorFrame.position.set(s * (doorHalf - 0.08), 2.1, hallMaxZ + 1.38);
+        hGrp.add(openDoor, doorFrame);
+      });
+      const doorHeader = new THREE.Mesh(new THREE.BoxGeometry(doorHalf * 2 + 0.6, hallH - 4.2, wThick), creamWhiteMat);
+      doorHeader.position.set(0, 4.2 + (hallH - 4.2) / 2, hallMaxZ); hGrp.add(doorHeader);
+      const audSign = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.2, 0.18), new THREE.MeshStandardMaterial({
+        map: T.createBuildingPlaqueTexture('学术报告厅 · 礼堂', 'GRAND AUDITORIUM'), roughness: 0.35
+      }));
+      audSign.position.set(0, 5.15, hallMaxZ + 0.42); hGrp.add(audSign);
+
+      // 挑高演艺大舞台（lz ∈ [-10.8, -3.6], 高度 y = 1.12m，左右双台阶可走上舞台！）
+      const stageY = 1.12;
+      const stageDeck = new THREE.Mesh(new THREE.BoxGeometry(28, stageY, 7.2), stageWoodMat);
+      stageDeck.position.set(0, stageY / 2, -7.2); stageDeck.receiveShadow = true; stageDeck.castShadow = true;
+      hGrp.add(stageDeck);
+      [-8.5, 8.5].forEach((stX) => {
+        for (let k = 0; k < 5; k++) {
+          const shY = audFloorY + ((k + 1) / 5) * (stageY - audFloorY);
+          const stepM = new THREE.Mesh(new THREE.BoxGeometry(2.8, shY, 0.44), stageWoodMat);
+          stepM.position.set(stX, shY / 2, -1.62 - k * 0.44);
+          stepM.receiveShadow = true; hGrp.add(stepM);
+        }
+      });
+      const podium = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.18, 0.68), acousticWoodMat);
+      podium.position.set(0, stageY + 0.59, -4.6); podium.castShadow = true;
+      const mic = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.36, 6), metalFrameMat);
+      mic.position.set(0, stageY + 1.32, -4.55); mic.rotation.x = 0.25;
+      hGrp.add(podium, mic);
+      addAudBox(hallCX - 0.68, hallCX + 0.68, -5.05, -4.15, stageY, stageY + 1.4);
+
+      const ledMat = new THREE.MeshStandardMaterial({
+        map: T.createAuditoriumScreenTexture(),
+        emissiveMap: T.createAuditoriumScreenTexture(),
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.72,
+        roughness: 0.25
+      });
+      const ledScreen = new THREE.Mesh(new THREE.BoxGeometry(16.0, 7.6, 0.28), ledMat);
+      ledScreen.position.set(0, stageY + 4.75, -10.65); hGrp.add(ledScreen);
+      [-11.2, 11.2].forEach((cxCurt) => {
+        for (let f = -2; f <= 2; f++) {
+          const fold = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.52, 10.6, 10), velvetRedMat);
+          fold.position.set(cxCurt + f * 0.78, stageY + 5.3, -9.8 + Math.abs(f) * 0.20);
+          hGrp.add(fold);
+        }
+      });
+      const topValance = new THREE.Mesh(new THREE.BoxGeometry(28, 1.5, 0.85), velvetRedMat);
+      topValance.position.set(0, hallH - 1.25, -3.8); hGrp.add(topValance);
+
+      [-5.6, 0.5, 6.2, 12.0].forEach((tz) => {
+        const truss = new THREE.Mesh(new THREE.BoxGeometry(28, 0.24, 0.28), metalFrameMat);
+        truss.position.set(0, hallH - 0.85, tz); hGrp.add(truss);
+        for (let lx = -10; lx <= 10; lx += 5.0) {
+          const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.30, 0.28, 10), warmSpotMat);
+          lamp.position.set(lx, hallH - 1.05, tz); hGrp.add(lamp);
+        }
+      });
+
+      // 6 排阶梯式红绒观众席（左右两大区，每排宽 11.2m）
+      const seatRows = 6;
+      const seatMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.72 });
+      const seatWoodMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.6 });
+      const riserMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.82 });
+      for (let r = 0; r < seatRows; r++) {
+        const rz = 0.6 + r * 2.05;
+        const ry = audFloorY + r * 0.20;
+        [-8.2, 8.2].forEach((wx) => {
+          const riser = new THREE.Mesh(new THREE.BoxGeometry(11.2, ry, 1.95), riserMat);
+          riser.position.set(wx, ry / 2, rz); riser.receiveShadow = true;
+          const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.16, 0.56), seatMat);
+          benchSeat.position.set(wx, ry + 0.44, rz - 0.12); benchSeat.castShadow = true;
+          const benchBack = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.68, 0.14), seatMat);
+          benchBack.position.set(wx, ry + 0.78, rz + 0.24); benchBack.castShadow = true;
+          const topTrim = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.08, 0.18), seatWoodMat);
+          topTrim.position.set(wx, ry + 1.14, rz + 0.24);
+          hGrp.add(riser, benchSeat, benchBack, topTrim);
+          for (let sx = -4.8; sx <= 4.8; sx += 1.2) {
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.54), seatWoodMat);
+            arm.position.set(wx + sx, ry + 0.58, rz - 0.05); hGrp.add(arm);
+          }
+        });
+      }
+      addAudBox(hallCX - 13.8, hallCX - 2.4, -0.4, 11.8, 0, 2.4);
+      addAudBox(hallCX + 2.4, hallCX + 13.8, -0.4, 11.8, 0, 2.4);
+      addAudBox(hallCX - 14.2, hallCX - 9.9, -3.8, -3.3, 0, stageY - 0.15);
+      addAudBox(hallCX - 7.1, hallCX + 7.1, -3.8, -3.3, 0, stageY - 0.15);
+      addAudBox(hallCX + 9.9, hallCX + 14.2, -3.8, -3.3, 0, stageY - 0.15);
+
+      scene.add(g);
+
+      // 学术报告厅完整室内物理与防穿墙镜头
+      indoorPhysicsList.push({
+        getSurfaceHeight(wx, wz) {
+          const lx = wx - cx, lz = wz - cz;
+          const rx = lx - hallCX;
+          if (lx < hallMinX - 1 || lx > hallMaxX + 1 || lz < hallMinZ - 1 || lz > hallMaxZ + 4) return 0;
+          if (lz >= -10.8 && lz <= -3.6 && Math.abs(rx) <= 14.2) return stageY;
+          if (lz > -3.6 && lz <= -1.4 && ((rx >= -9.9 && rx <= -7.1) || (rx >= 7.1 && rx <= 9.9))) {
+            const t = Math.max(0, Math.min(1, (-1.4 - lz) / 2.2));
+            return audFloorY + t * (stageY - audFloorY);
+          }
+          if (lx >= hallMinX && lx <= hallMaxX && lz >= hallMinZ && lz <= hallMaxZ) return audFloorY;
+          return 0;
+        },
+        resolveLocalCollisions(wx, wz, curY) {
+          let lx = wx - cx, lz = wz - cz;
+          if (lx < hallMinX - 2.5 || lx > hallMaxX + 2.5 || lz < hallMinZ - 2.5 || lz > hallMaxZ + 2.5) return { x: wx, z: wz, hit: false };
+          const r = 0.36, pMinY = curY + 0.25, pMaxY = curY + 1.55;
+          let hit = false;
+          for (let i = 0; i < audBoxes.length; i++) {
+            const b = audBoxes[i];
+            if (pMaxY <= b.minY || pMinY >= b.maxY) continue;
+            if (lx + r > b.minX && lx - r < b.maxX && lz + r > b.minZ && lz - r < b.maxZ) {
+              const dl = Math.abs((lx + r) - b.minX), dr = Math.abs(b.maxX - (lx - r));
+              const dt = Math.abs((lz + r) - b.minZ), db = Math.abs(b.maxZ - (lz - r));
+              const m = Math.min(dl, dr, dt, db);
+              if (m === dl) lx = b.minX - r; else if (m === dr) lx = b.maxX + r; else if (m === dt) lz = b.minZ - r; else lz = b.maxZ + r;
+              hit = true;
+            }
+          }
+          return { x: cx + lx, z: cz + lz, hit };
+        },
+        clampIndoorCamera(pwx, pwz, py, cwx, cwz, cy) {
+          const plx = pwx - cx, plz = pwz - cz;
+          if (plx < hallMinX + 0.2 || plx > hallMaxX - 0.2 || plz < hallMinZ + 0.2 || plz > hallMaxZ - 0.2 || py > hallH) return null;
+          return {
+            x: cx + Math.max(hallMinX + 0.85, Math.min(hallMaxX - 0.85, cwx - cx)),
+            y: Math.max(py + 0.9, Math.min(hallH - 0.65, cy)),
+            z: cz + Math.max(hallMinZ + 0.85, Math.min(hallMaxZ - 0.85, cwz - cz)),
+            maxDist: 3.4
+          };
+        }
+      });
 
       // REAL-TIME ANIMATED 3D CLOCK TOWER (Hour & minute hands sync dynamically to Time Slider!)
       const ctX = uvToX(0.344), ctZ = uvToZ(0.412);
       const ctGroup = new THREE.Group(); ctGroup.position.set(ctX, 0, ctZ);
       const ctBody = new THREE.Mesh(new THREE.BoxGeometry(9.6, 26.5, 9.6), terracottaOrangeMat); ctBody.position.y = 13.25; ctBody.castShadow = true; ctBody.receiveShadow = true;
       const ctCap = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.9, 10.6), creamWhiteMat); ctCap.position.y = 26.8;
-      // Alternating carved stone corner quoins up all 4 edges of the clock tower!
       [[-4.76, -4.76], [4.76, -4.76], [-4.76, 4.76], [4.76, 4.76]].forEach(([qx, qz]) => {
         for (let qy = 1.6; qy < 25.4; qy += 1.8) {
           const alt = Math.round(qy / 1.8) % 2 === 0;
@@ -1305,7 +1537,8 @@
       mountClockFace(4.88, 22.0, 0, Math.PI / 2);
 
       scene.add(ctGroup); addBoxCollider(ctX, ctZ, 10, 10, 27, 0);
-      registerLandmark('auditorium', '钟楼与学术报告厅', '红棕方形钟楼（指针与日照时间同步走动）与扇形大礼堂报告厅', 0.405, 0.448, 0.45, 30, true, 0.344, 0.412);
+      registerLandmark('auditorium', '钟楼与学术报告厅', '红棕钟楼与可进入扇形大礼堂（南门敞开直通红毯观众席与 LED 大舞台）', 0.405, 0.448, 0.2, 30, true, 0.344, 0.412);
+      registerLandmark('auditorium_inside', '学术报告厅·室内', '大礼堂精装室内：6 排阶梯绒面观众席、可登台双侧木梯、丝绒幕布与 LED 巨幕', 0.405, 0.395, 0, 14, false, 0.392, 0.376, audFloorY, cx + hallCX, cz + 14.2);
     })();
 
     // Central Library Galleria WITH 60+ REAL 3D PROTRUDING WHITE VERTICAL SUN-LOUVER FINS! (Photos 4 & 5!)
@@ -1345,23 +1578,273 @@
     buildArchitecturalBlock({ u: 0.418, v: 0.648, du: 0.056, dv: 0.054, height: 12.5, floors: 3, mat: baseTeachMat, pMat: masonryPinkMat });
     buildArchitecturalBlock({ u: 0.418, v: 0.715, du: 0.062, dv: 0.048, height: 15.5, floors: 4, mat: baseNorthWingMat, pMat: masonryPinkMat, hasCorridor: true });
 
-    // Flat-Roofed Circular Rotunda WITH 24 Real 3D Radial Terracotta Masonry Piers!
-    const rX = uvToX(0.315), rZ = uvToZ(0.678);
-    const rotGroup = new THREE.Group(); rotGroup.position.set(rX, 0, rZ);
-    const rotBase = new THREE.Mesh(new THREE.CylinderGeometry(14.8, 15.2, 1.0, 40), stonePlinthMat); rotBase.position.set(0, 0.5, 0);
-    const rotDrum = new THREE.Mesh(new THREE.CylinderGeometry(14.2, 14.2, 12.4, 40), baseTeachMat); rotDrum.position.set(0, 6.8, 0); rotDrum.castShadow = true; rotDrum.receiveShadow = true;
-    const rotGlassBand = new THREE.Mesh(new THREE.CylinderGeometry(14.32, 14.32, 3.2, 40), darkGlassMat); rotGlassBand.position.set(0, 9.2, 0);
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.55, 12.6, 0.42), masonryPinkMat);
-      p.position.set(Math.cos(a) * 14.42, 6.8, Math.sin(a) * 14.42); p.rotation.y = -a + Math.PI / 2; p.castShadow = true;
-      rotGroup.add(p);
-    }
-    const rotRoofFlat = new THREE.Mesh(new THREE.CylinderGeometry(14.5, 14.5, 0.6, 40), roofLightMat); rotRoofFlat.position.set(0, 13.1, 0);
-    const rotRim = new THREE.Mesh(new THREE.TorusGeometry(14.55, 0.5, 8, 40), creamWhiteMat); rotRim.rotation.x = Math.PI / 2; rotRim.position.set(0, 13.65, 0);
-    rotGroup.add(rotBase, rotDrum, rotGlassBand, rotRoofFlat, rotRim);
-    scene.add(rotGroup); addBoxCollider(rX, rZ, 28, 28, 14, 0);
-    registerLandmark('library', '图书馆与圆形报告厅', '配备 3D 立体白色遮阳格栅的长廊与 24 柱平顶圆形阅览厅', 0.255, 0.525, -Math.PI * 0.45, 22, true, 0.345, 0.62);
+    // ===== 可进入精装地标 #3：双层全景圆形阅览厅 · 图书阅览中心（可爬楼 + 落地玻璃观新月湖！）=====
+    (function buildEnterableLibraryRotunda() {
+      const rX = uvToX(0.315), rZ = uvToZ(0.678);
+      const R = 14.2, rotH = 13.0, f1Y = 0.20, f2Y = 4.60;
+      const rotGroup = new THREE.Group(); rotGroup.position.set(rX, 0, rZ);
+
+      const rotBoxes = [];
+      const addRotBox = (x1, x2, z1, z2, y1 = 0, y2 = rotH) => {
+        rotBoxes.push({ minX: Math.min(x1, x2), maxX: Math.max(x1, x2), minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2), minY: y1, maxY: y2 });
+      };
+
+      const marbleLibMat = new THREE.MeshStandardMaterial({ map: T.createMarbleFloorTexture(6, 6), roughness: 0.26, metalness: 0.08 });
+      const oakWoodMat = new THREE.MeshStandardMaterial({ color: 0xb67b44, roughness: 0.48 });
+      const darkWalnutMat = new THREE.MeshStandardMaterial({ color: 0x5c361d, roughness: 0.56 });
+      const shelfTex = T.createBookshelfTexture();
+      const shelfFaceMat = new THREE.MeshStandardMaterial({ map: shelfTex, roughness: 0.65 });
+      const brassLampMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfde047, emissiveIntensity: 1.45, roughness: 0.22 });
+      const chairPadMat = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.72 });
+
+      // 1F 大理石圆形地坪 + 中央书香蓝金罗盘徽章
+      const floor1 = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.6, R + 0.9, f1Y, 40), marbleLibMat);
+      floor1.position.y = f1Y / 2; floor1.receiveShadow = true;
+      const medallion = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.8, 36), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4 }));
+      medallion.rotation.x = -Math.PI / 2; medallion.position.y = f1Y + 0.012;
+      rotGroup.add(floor1, medallion);
+
+      // 24 根真 3D 环向红砖立柱 + 透明全景落地玻璃幕墙（正西面 angle ≈ π 留出 4.6m 宽敞入口大门！）
+      const panelW = (2 * Math.PI * (R - 0.15)) / 24;
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        const px = Math.cos(a) * R, pz = Math.sin(a) * R;
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(0.58, rotH, 0.46), masonryPinkMat);
+        pier.position.set(px, rotH / 2, pz); pier.rotation.y = -a + Math.PI / 2; pier.castShadow = true;
+        rotGroup.add(pier);
+
+        const midA = a + Math.PI / 24;
+        const isWestDoor = (Math.abs(Math.atan2(Math.sin(midA - Math.PI), Math.cos(midA - Math.PI))) < 0.22);
+        const gx = Math.cos(midA) * (R - 0.15), gz = Math.sin(midA) * (R - 0.15);
+        if (!isWestDoor) {
+          const lowWall = new THREE.Mesh(new THREE.BoxGeometry(panelW, 0.85, 0.28), masonryPinkMat);
+          lowWall.position.set(gx, 0.425, gz); lowWall.rotation.y = -midA + Math.PI / 2;
+          const glassPan = new THREE.Mesh(new THREE.BoxGeometry(panelW - 0.1, rotH - 2.0, 0.08), clearGlassMat);
+          glassPan.position.set(gx, 0.85 + (rotH - 2.0) / 2, gz); glassPan.rotation.y = -midA + Math.PI / 2;
+          const midBand = new THREE.Mesh(new THREE.BoxGeometry(panelW, 0.42, 0.34), creamWhiteMat);
+          midBand.position.set(gx, f2Y, gz); midBand.rotation.y = -midA + Math.PI / 2;
+          rotGroup.add(lowWall, glassPan, midBand);
+        } else {
+          // 西门上方玻璃门楣 + 图书阅览中心招牌
+          const topGlass = new THREE.Mesh(new THREE.BoxGeometry(panelW, rotH - 4.0, 0.14), clearGlassMat);
+          topGlass.position.set(gx, 4.0 + (rotH - 4.0) / 2, gz); topGlass.rotation.y = -midA + Math.PI / 2;
+          const doorBeam = new THREE.Mesh(new THREE.BoxGeometry(panelW + 0.2, 0.45, 0.46), creamWhiteMat);
+          doorBeam.position.set(gx, 4.0, gz); doorBeam.rotation.y = -midA + Math.PI / 2;
+          rotGroup.add(topGlass, doorBeam);
+        }
+      }
+      // 西大门入口雨棚与敞开双玻璃门
+      const entCanopy = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.36, 5.4), creamWhiteMat);
+      entCanopy.position.set(-R - 1.3, 4.05, 0); entCanopy.castShadow = true;
+      const entSign = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.05, 4.8), new THREE.MeshStandardMaterial({
+        map: T.createBuildingPlaqueTexture('图书阅览中心', 'LIBRARY ROTUNDA'), roughness: 0.35
+      }));
+      entSign.position.set(-R - 2.85, 4.55, 0);
+      rotGroup.add(entCanopy, entSign);
+
+      // 环形平顶屋面 + 中央 5.2m 圆形玻璃采光穹顶（阳光直洒中庭！）
+      const roofShape = new THREE.Shape();
+      roofShape.absarc(0, 0, R + 0.5, 0, Math.PI * 2, false);
+      const skyHole = new THREE.Path();
+      skyHole.absarc(0, 0, 5.0, 0, Math.PI * 2, true);
+      roofShape.holes.push(skyHole);
+      const roofRingGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 0.55, bevelEnabled: false, curveSegments: 36 });
+      roofRingGeo.rotateX(-Math.PI / 2);
+      const roofRing = new THREE.Mesh(roofRingGeo, roofLightMat); roofRing.position.y = rotH - 0.1;
+      const skyDome = new THREE.Mesh(new THREE.CylinderGeometry(5.1, 5.1, 0.14, 32), clearGlassMat); skyDome.position.y = rotH + 0.35;
+      const rotRim = new THREE.Mesh(new THREE.TorusGeometry(R + 0.55, 0.5, 8, 40), creamWhiteMat); rotRim.rotation.x = Math.PI / 2; rotRim.position.y = rotH + 0.55;
+      rotGroup.add(roofRing, skyDome, rotRim);
+
+      // 2F 环形阅览回廊楼板（radius 8.2m..13.8m, 高度 y = 4.60m）+ 透明玻璃护栏
+      const mezShape = new THREE.Shape();
+      mezShape.absarc(0, 0, R - 0.25, 0, Math.PI * 2, false);
+      const mezHole = new THREE.Path();
+      mezHole.absarc(0, 0, 8.2, 0, Math.PI * 2, true);
+      mezHole.holes; mezShape.holes.push(mezHole);
+      const mezGeo = new THREE.ExtrudeGeometry(mezShape, { depth: 0.26, bevelEnabled: false, curveSegments: 36 });
+      mezGeo.rotateX(-Math.PI / 2);
+      const mezFloor = new THREE.Mesh(mezGeo, oakWoodMat); mezFloor.position.y = f2Y - 0.26; mezFloor.receiveShadow = true; mezFloor.castShadow = true;
+      rotGroup.add(mezFloor);
+      // 2F 环形内侧玻璃护栏（在东侧楼梯口 angle ∈ [-0.62, -0.05] 留出畅通口！）
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        if (a > 5.45 || a < 0.08) continue; // 楼梯上口留空！
+        const rx = Math.cos(a) * 8.32, rz = Math.sin(a) * 8.32;
+        const railG = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.05, 0.08), clearGlassMat);
+        railG.position.set(rx, f2Y + 0.55, rz); railG.rotation.y = -a + Math.PI / 2;
+        const railT = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.07, 0.12), silverMetalMat);
+        railT.position.set(rx, f2Y + 1.08, rz); railT.rotation.y = -a + Math.PI / 2;
+        rotGroup.add(railG, railT);
+      }
+
+      // 1F → 2F 实木玻璃直跑楼梯（双斜钢木大梁 + 实体踏步 + 立柱扶手，完全着地不悬浮！）
+      const stSteps = 18;
+      const stairAngle = Math.atan2(f2Y - f1Y, 8.8);
+      const stairLen = Math.hypot(f2Y - f1Y, 8.8);
+      // 踏步下方双斜支撑大梁 + 底部着地支座
+      [5.35, 7.25].forEach((bx) => {
+        const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, stairLen), darkWalnutMat);
+        stringer.position.set(bx, (f1Y + f2Y) * 0.5 - 0.14, -0.05);
+        stringer.rotation.x = stairAngle;
+        stringer.castShadow = true;
+        rotGroup.add(stringer);
+      });
+      for (let s = 0; s < stSteps; s++) {
+        const sy = f1Y + ((s + 1) / stSteps) * (f2Y - f1Y);
+        const sz = 4.4 - ((s + 0.5) / stSteps) * 8.8;
+        const tread = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 0.54), oakWoodMat);
+        tread.position.set(6.3, sy - 0.08, sz); tread.castShadow = true; tread.receiveShadow = true;
+        rotGroup.add(tread);
+        if (s % 2 === 0 || s === stSteps - 1) {
+          [5.05, 7.55].forEach((hx) => {
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.96, 6), silverMetalMat);
+            post.position.set(hx, sy + 0.44, sz);
+            rotGroup.add(post);
+          });
+        }
+      }
+      // 楼梯两侧斜向原木扶手
+      [5.05, 7.55].forEach((hx) => {
+        const hr = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, stairLen + 0.2), darkWalnutMat);
+        hr.position.set(hx, (f1Y + f2Y) * 0.5 + 0.94, -0.05); hr.rotation.x = stairAngle;
+        rotGroup.add(hr);
+      });
+
+      // 1F 借阅服务台（双电脑显示器）
+      const deskX = -5.2, deskZ = -6.8;
+      const circDesk = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.02, 1.15), oakWoodMat);
+      circDesk.position.set(deskX, f1Y + 0.51, deskZ); circDesk.castShadow = true;
+      [-1.0, 1.0].forEach((mx) => {
+        const mon = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.40, 0.06), new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x38bdf8, emissiveIntensity: 0.55 }));
+        mon.position.set(deskX + mx, f1Y + 1.28, deskZ - 0.12);
+        rotGroup.add(mon);
+      });
+      rotGroup.add(circDesk);
+      addRotBox(deskX - 2.25, deskX + 2.25, deskZ - 0.62, deskZ + 0.62, f1Y, f1Y + 1.5);
+
+      // 1F 8 组双面实木高书架（满架彩色精装书脊！）
+      const shelfPlacements = [
+        [-6.4, 5.2], [-2.2, 6.2], [2.2, 6.2], [-6.4, 9.2], [-1.8, 9.8], [2.6, 9.6], [1.4, -7.8], [5.4, -9.2]
+      ];
+      shelfPlacements.forEach(([sx, sz]) => {
+        const shelfBody = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.28, 0.62), [darkWalnutMat, darkWalnutMat, darkWalnutMat, darkWalnutMat, shelfFaceMat, shelfFaceMat]);
+        shelfBody.position.set(sx, f1Y + 1.14, sz); shelfBody.castShadow = true; shelfBody.receiveShadow = true;
+        rotGroup.add(shelfBody);
+        addRotBox(sx - 1.45, sx + 1.45, sz - 0.36, sz + 0.36, f1Y, f1Y + 2.3);
+      });
+
+      // 1F 4 张橡木自习长桌 + 暖金复古台灯 + 座椅
+      const tableSpots = [[-2.0, -2.0], [1.8, -2.0], [-2.0, 2.2], [1.8, 2.2]];
+      tableSpots.forEach(([tx, tz]) => {
+        const top = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.08, 1.15), oakWoodMat);
+        top.position.set(tx, f1Y + 0.76, tz); top.castShadow = true;
+        const legL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.76, 1.05), darkWalnutMat); legL.position.set(tx - 1.12, f1Y + 0.38, tz);
+        const legR = legL.clone(); legR.position.x = tx + 1.12;
+        const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.06, 0.38, 8), darkWalnutMat); lampStem.position.set(tx, f1Y + 0.98, tz);
+        const lampShade = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.16, 10), brassLampMat); lampShade.position.set(tx, f1Y + 1.18, tz);
+        rotGroup.add(top, legL, legR, lampStem, lampShade);
+        [-0.78, 0.78].forEach((czOff) => {
+          [-0.65, 0.65].forEach((cxOff) => {
+            const seat = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.06, 0.44), chairPadMat);
+            seat.position.set(tx + cxOff, f1Y + 0.45, tz + czOff);
+            const cBack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.42, 0.05), chairPadMat);
+            cBack.position.set(tx + cxOff, f1Y + 0.66, tz + czOff + (czOff > 0 ? 0.20 : -0.20));
+            const cBase = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.44, 0.05), metalFrameMat);
+            cBase.position.set(tx + cxOff, f1Y + 0.22, tz + czOff + (czOff > 0 ? 0.16 : -0.16));
+            const cFront = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.44, 0.05), metalFrameMat);
+            cFront.position.set(tx + cxOff, f1Y + 0.22, tz + czOff + (czOff > 0 ? -0.16 : 0.16));
+            rotGroup.add(seat, cBack, cBase, cFront);
+          });
+        });
+        addRotBox(tx - 1.30, tx + 1.30, tz - 0.62, tz + 0.62, f1Y, f1Y + 1.2);
+      });
+
+      // 2F 环廊周边书架与临湖景观书桌
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.38;
+        const bx = Math.cos(a) * 11.4, bz = Math.sin(a) * 11.4;
+        const sh2 = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.15, 0.56), [darkWalnutMat, darkWalnutMat, darkWalnutMat, darkWalnutMat, shelfFaceMat, shelfFaceMat]);
+        sh2.position.set(bx, f2Y + 1.075, bz); sh2.rotation.y = -a + Math.PI / 2; sh2.castShadow = true;
+        rotGroup.add(sh2);
+      }
+
+      scene.add(rotGroup);
+
+      // 圆形阅览厅双层室内物理与防穿墙镜头
+      indoorPhysicsList.push({
+        getSurfaceHeight(wx, wz, curY) {
+          const lx = wx - rX, lz = wz - rZ;
+          const dist = Math.hypot(lx, lz);
+          if (dist > R + 1.8) return 0;
+          // 1F -> 2F 直跑楼梯坡面高度
+          if (lx >= 4.8 && lx <= 7.8 && lz >= -4.8 && lz <= 4.6) {
+            const t = Math.max(0, Math.min(1, (4.4 - lz) / 8.8));
+            const shY = f1Y + t * (f2Y - f1Y);
+            if (shY <= curY + 1.15) return shY;
+          }
+          // 2F 环形阅览回廊（仅在已经接近 2F 高度时承托）
+          if (curY >= f2Y - 1.05 && dist >= 7.8 && dist <= R - 0.15) return f2Y;
+          if (dist <= R + 0.4) return f1Y;
+          return 0;
+        },
+        resolveLocalCollisions(wx, wz, curY) {
+          let lx = wx - rX, lz = wz - rZ;
+          const dist = Math.hypot(lx, lz);
+          if (dist > R + 2.6) return { x: wx, z: wz, hit: false };
+          let hit = false;
+          const r = 0.34;
+          const inWestDoor = (lx < -11.2 && Math.abs(lz) < 2.25 && curY < 3.4);
+          // 圆形外墙碰撞（西面正门畅通无阻！）
+          if (!inWestDoor) {
+            if (dist < R && dist > R - 0.55 - r) {
+              const s = (R - 0.55 - r) / Math.max(0.001, dist);
+              lx *= s; lz *= s; hit = true;
+            } else if (dist >= R && dist < R + 0.45 + r) {
+              const s = (R + 0.45 + r) / Math.max(0.001, dist);
+              lx *= s; lz *= s; hit = true;
+            }
+          }
+          // 2F 中庭玻璃栏杆防跌落（楼梯口除外）
+          if (curY >= f2Y - 0.65) {
+            const inStairTop = (lx >= 4.7 && lx <= 8.0 && lz >= -5.2 && lz <= -2.8);
+            const d2 = Math.hypot(lx, lz);
+            if (!inStairTop && d2 < 8.45 + r && d2 > 6.5) {
+              const s = (8.45 + r) / Math.max(0.001, d2);
+              lx *= s; lz *= s; hit = true;
+            }
+          }
+          const pMinY = curY + 0.25, pMaxY = curY + 1.55;
+          for (let i = 0; i < rotBoxes.length; i++) {
+            const b = rotBoxes[i];
+            if (pMaxY <= b.minY || pMinY >= b.maxY) continue;
+            if (lx + r > b.minX && lx - r < b.maxX && lz + r > b.minZ && lz - r < b.maxZ) {
+              const dl = Math.abs((lx + r) - b.minX), dr = Math.abs(b.maxX - (lx - r));
+              const dt = Math.abs((lz + r) - b.minZ), db = Math.abs(b.maxZ - (lz - r));
+              const m = Math.min(dl, dr, dt, db);
+              if (m === dl) lx = b.minX - r; else if (m === dr) lx = b.maxX + r; else if (m === dt) lz = b.minZ - r; else lz = b.maxZ + r;
+              hit = true;
+            }
+          }
+          return { x: rX + lx, z: rZ + lz, hit };
+        },
+        clampIndoorCamera(pwx, pwz, py, cwx, cwz, cy) {
+          const plx = pwx - rX, plz = pwz - rZ;
+          if (Math.hypot(plx, plz) > R - 0.4 || py > rotH) return null;
+          let clx = cwx - rX, clz = cwz - rZ;
+          const cd = Math.hypot(clx, clz);
+          if (cd > R - 1.1) { const s = (R - 1.1) / cd; clx *= s; clz *= s; }
+          return {
+            x: rX + clx,
+            y: Math.max(py + 0.88, Math.min(rotH - 0.8, cy)),
+            z: rZ + clz,
+            maxDist: 2.9
+          };
+        }
+      });
+
+      registerLandmark('library', '图书馆与圆形报告厅', '24 柱全景玻璃双层圆形阅览厅（西门敞开，可步入中庭与二楼环廊观新月湖）', 0.255, 0.525, -Math.PI * 0.45, 22, true, 0.345, 0.62);
+      registerLandmark('library_inside', '图书阅览厅·室内', '双层挑高圆形阅览厅：满架实木书架、借阅服务台、暖灯自习桌与可攀登二楼环廊', 0.305, 0.678, -Math.PI / 2, 12, false, 0.315, 0.678, f1Y, rX - 10.6, rZ);
+    })();
 
     // West Teaching Buildings (1号、2号 U形教学楼 + 按实拍视频 1:1 精建的「三号教学楼（高三年级）」!)
     buildArchitecturalBlock({ u: 0.145, v: 0.365, du: 0.095, dv: 0.036, height: 17.5, mat: baseTeachMat, pMat: masonryPinkMat, rotY: -0.10, hasCorridor: true });
@@ -2310,6 +2793,8 @@
         }
       };
 
+      indoorPhysicsList.push(b3Physics);
+
       // 注册两个超贴心快捷传送点：
       // 1) 三号教学楼中庭（站在广场东口正视三号楼+阶梯教室+超清光荣榜，向前几步即可贴脸看人名、向左进楼梯间爬楼！）
       const courtSpawn = toWorld(26.5, 1.5);
@@ -2345,7 +2830,191 @@
     buildArchitecturalBlock({ u: 0.790, v: 0.612, du: 0.078, dv: 0.032, height: 18.5, floors: 6, mat: baseDormMat, pMat: masonryDormMat, isDorm: true });
     buildArchitecturalBlock({ u: 0.818, v: 0.642, du: 0.024, dv: 0.072, height: 18.5, floors: 6, mat: baseDormMat, pMat: masonryDormMat, isDorm: true, hasEntrance: false });
     buildArchitecturalBlock({ u: 0.622, v: 0.708, du: 0.076, dv: 0.038, height: 17.0, floors: 5, mat: baseDormMat, pMat: masonryDormMat, isDorm: true });
-    buildArchitecturalBlock({ u: 0.692, v: 0.708, du: 0.062, dv: 0.058, height: 16.5, floors: 5, mat: baseWhiteDormMat, pMat: creamWhiteMat, roofColorMat: roofLightMat });
+    // ===== 可进入精装地标 #4：第一学生餐厅（一食堂大厅 · 明档打饭窗口 + 16 组餐桌椅！）=====
+    (function buildEnterableFirstCanteen() {
+      const cX = uvToX(0.692), cZ = uvToZ(0.708);
+      const cW = uLen(0.062), cD = vLen(0.058); // 约 36m × 25m
+      const f1H = 4.6, upperH = 12.2, totalCH = f1H + upperH, floorY = 0.18;
+      const g = new THREE.Group(); g.position.set(cX, 0, cZ);
+      addAOSkirt(cX, cZ, cW, cD, 0);
+
+      const cBoxes = [];
+      const addCBox = (x1, x2, z1, z2, y1 = 0, y2 = f1H) => {
+        cBoxes.push({ minX: Math.min(x1, x2), maxX: Math.max(x1, x2), minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2), minY: y1, maxY: y2 });
+      };
+
+      const cantFloorMat = new THREE.MeshStandardMaterial({ map: T.createMarbleFloorTexture(10, 7), roughness: 0.34 });
+      const tileWallMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.45 });
+      const tableMintMat = new THREE.MeshStandardMaterial({ color: 0xd1fae5, roughness: 0.38 });
+      const tableCreamMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.38 });
+      const counterTileMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.42 });
+      const foodColors = [0xdc2626, 0x16a34a, 0xd97706, 0xeab308, 0x92400e, 0xf97316];
+      const ledPanelMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfffbeb, emissiveIntensity: 1.35, roughness: 0.25 });
+
+      // 1F 地坪 + 吊顶 + 2F-5F 上部建筑主体（无缝衔接原白顶外立面 + 真 3D 凹窗！）
+      const floorM = new THREE.Mesh(new THREE.BoxGeometry(cW, floorY, cD), cantFloorMat);
+      floorM.position.y = floorY / 2; floorM.receiveShadow = true;
+      const ceilSlab = new THREE.Mesh(new THREE.BoxGeometry(cW + 0.6, 0.38, cD + 0.6), creamWhiteMat);
+      ceilSlab.position.y = f1H;
+      const upperBody = new THREE.Mesh(new THREE.BoxGeometry(cW, upperH, cD), [creamWhiteMat, creamWhiteMat, roofLightMat, creamWhiteMat, creamWhiteMat, creamWhiteMat]);
+      upperBody.position.y = f1H + upperH / 2; upperBody.castShadow = true; upperBody.receiveShadow = true;
+      const topCorn = new THREE.Mesh(new THREE.BoxGeometry(cW + 1.2, 0.52, cD + 1.2), creamWhiteMat);
+      topCorn.position.y = totalCH + 0.22;
+      g.add(floorM, ceilSlab, upperBody, topCorn);
+
+      // 给 2F-4F 排队真 3D 凹槽立体窗
+      const uBays = 6, uSpan = cW / uBays;
+      for (let f = 0; f < 3; f++) {
+        const wy = f1H + 1.85 + f * 3.8;
+        for (let b = 0; b < uBays; b++) {
+          const lx = -cW / 2 + (b + 0.5) * uSpan;
+          [-1, 1].forEach((side) => {
+            winBayPositions.push({ x: cX + lx, y: wy, z: cZ + side * (cD / 2 + 0.04), rotY: side === 1 ? 0 : Math.PI, w: 3.1, h: 1.95 });
+          });
+        }
+      }
+
+      // 1F 四周玻璃与实墙（南面正中 lx ∈ [-2.6, +2.6] 敞开 5.2m 大门！）
+      const hw = cW / 2, hd = cD / 2, dHalf = 2.6;
+      const backW = new THREE.Mesh(new THREE.BoxGeometry(cW, f1H, 0.55), tileWallMat); backW.position.set(0, f1H / 2, -hd); g.add(backW);
+      addCBox(-hw - 0.4, hw + 0.4, -hd - 0.4, -hd + 0.35);
+      [-1, 1].forEach((s) => {
+        const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.0, cD), tileWallMat); sideWall.position.set(s * hw, 0.5, 0);
+        const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.12, f1H - 1.0, cD - 1.2), clearGlassMat); sideGlass.position.set(s * hw, 1.0 + (f1H - 1.0) / 2, 0);
+        g.add(sideWall, sideGlass);
+        addCBox(s * hw - 0.4, s * hw + 0.4, -hd, hd);
+
+        // 南面左右落地窗与门框
+        const segW = hw - dHalf;
+        const segCX = s * (dHalf + segW / 2);
+        const sLow = new THREE.Mesh(new THREE.BoxGeometry(segW, 0.95, 0.42), creamWhiteMat); sLow.position.set(segCX, 0.475, hd);
+        const sGls = new THREE.Mesh(new THREE.BoxGeometry(segW, f1H - 0.95, 0.12), clearGlassMat); sGls.position.set(segCX, 0.95 + (f1H - 0.95) / 2, hd);
+        g.add(sLow, sGls);
+        addCBox(segCX - segW / 2, segCX + segW / 2, hd - 0.35, hd + 0.35);
+      });
+      // 南门雨棚
+      const cCanopy = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.38, 3.2), creamWhiteMat);
+      cCanopy.position.set(0, f1H - 0.15, hd + 1.55); cCanopy.castShadow = true; g.add(cCanopy);
+
+      // 1F 明亮吸顶 LED 灯阵 & 4 根大厅方柱
+      for (let lx = -hw + 5.0; lx <= hw - 5.0; lx += 7.5) {
+        for (let lz = -hd + 4.5; lz <= hd - 3.5; lz += 6.2) {
+          const lp = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.08, 0.65), ledPanelMat);
+          lp.position.set(lx, f1H - 0.22, lz); g.add(lp);
+        }
+      }
+      [[-8.5, -1.0], [8.5, -1.0], [-8.5, 6.2], [8.5, 6.2]].forEach(([px, pz]) => {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.68, f1H, 0.68), tileWallMat);
+        col.position.set(px, f1H / 2, pz); g.add(col);
+        addCBox(px - 0.38, px + 0.38, pz - 0.38, pz + 0.38);
+      });
+
+      // 北侧 4 大明档打饭窗口（发光高清菜牌灯箱 + 玻璃防飞沫挡板 + 不锈钢保温菜盆 + 刷卡机！）
+      const stallDefs = [
+        { title: '一窗口 · 河南烩面 / 牛肉拉面', color: '#dc2626', items: ['滋补羊肉烩面 ¥10', '兰州牛肉拉面 ¥10', '番茄鸡蛋拌面 ¥8', '卤蛋 / 烧饼 ¥2'] },
+        { title: '二窗口 · 营养自选套餐',       color: '#059669', items: ['两荤一素套餐 ¥10', '一荤两素套餐 ¥8', '宫保鸡丁 / 鱼香肉丝', '米饭 / 紫菜汤免费'] },
+        { title: '三窗口 · 特色瓦罐汤 / 煲仔饭', color: '#d97706', items: ['排骨莲藕瓦罐汤 ¥9', '腊味双拼煲仔饭 ¥11', '黑椒鸡排饭 ¥11', '皮蛋瘦肉粥 ¥5'] },
+        { title: '四窗口 · 精品盖浇 / 川湘小炒', color: '#2563eb', items: ['农家小炒肉盖饭 ¥11', '青椒土豆丝盖饭 ¥8', '红烧茄子盖饭 ¥9', '麻辣香锅自选 ¥12'] }
+      ];
+      const counterZ = -hd + 3.2;
+      const counterSpan = (cW - 4.0) / 4;
+      stallDefs.forEach((st, idx) => {
+        const sx = -hw + 2.0 + (idx + 0.5) * counterSpan;
+        const cntr = new THREE.Mesh(new THREE.BoxGeometry(counterSpan - 0.4, 0.96, 1.35), counterTileMat);
+        cntr.position.set(sx, floorY + 0.48, counterZ); cntr.castShadow = true;
+        const sTop = new THREE.Mesh(new THREE.BoxGeometry(counterSpan - 0.36, 0.08, 1.44), silverMetalMat);
+        sTop.position.set(sx, floorY + 0.98, counterZ);
+        const sneezeG = new THREE.Mesh(new THREE.BoxGeometry(counterSpan - 0.6, 0.72, 0.06), clearGlassMat);
+        sneezeG.position.set(sx, floorY + 1.36, counterZ + 0.52);
+        // 发光菜牌灯箱
+        const mTex = T.createCanteenMenuBoardTexture(st.title, st.color, st.items);
+        const mMat = new THREE.MeshStandardMaterial({ map: mTex, emissiveMap: mTex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.48, roughness: 0.3 });
+        const mBoard = new THREE.Mesh(new THREE.BoxGeometry(counterSpan - 0.65, 1.35, 0.16), mMat);
+        mBoard.position.set(sx, floorY + 3.15, counterZ - 0.25);
+        g.add(cntr, sTop, sneezeG, mBoard);
+        // 5 格彩色菜盆与刷卡 POS 机
+        for (let t = -2; t <= 2; t++) {
+          const tray = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.65), new THREE.MeshStandardMaterial({ color: foodColors[(idx * 3 + t + 6) % foodColors.length], roughness: 0.6 }));
+          tray.position.set(sx + t * 1.18, floorY + 1.04, counterZ); g.add(tray);
+        }
+        const posM = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.32, 0.24), metalFrameMat);
+        posM.position.set(sx + counterSpan * 0.38, floorY + 1.16, counterZ + 0.46); g.add(posM);
+      });
+      addCBox(-hw + 0.6, hw - 0.6, -hd + 0.4, counterZ + 0.85, floorY, floorY + 2.4);
+
+      // 16 组 4 人校园连体餐桌椅（4×4 整齐排布，留出宽敞中央与侧方通道！）
+      const rowZs = [-3.2, 0.8, 4.8, 8.2];
+      const colXs = [-11.5, -4.8, 4.8, 11.5];
+      rowZs.forEach((tz, rIdx) => {
+        colXs.forEach((tx, cIdx) => {
+          const topM = ((rIdx + cIdx) % 2 === 0) ? tableMintMat : tableCreamMat;
+          const tTop = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.08, 1.10), topM);
+          tTop.position.set(tx, floorY + 0.74, tz); tTop.castShadow = true;
+          const tLeg = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.72, 0.14), silverMetalMat);
+          tLeg.position.set(tx, floorY + 0.36, tz);
+          g.add(tTop, tLeg);
+          [-0.78, 0.78].forEach((szOff) => {
+            [-0.56, 0.56].forEach((sxOff) => {
+              const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.06, 12), topM);
+              stool.position.set(tx + sxOff, floorY + 0.44, tz + szOff);
+              const sPole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.44, 6), silverMetalMat);
+              sPole.position.set(tx + sxOff, floorY + 0.22, tz + szOff);
+              g.add(stool, sPole);
+            });
+          });
+          addCBox(tx - 1.12, tx + 1.12, tz - 0.88, tz + 0.88, floorY, floorY + 1.0);
+        });
+      });
+
+      // 免费汤桶与开水区（东南角）
+      const soupSt = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.88, 1.0), counterTileMat);
+      soupSt.position.set(hw - 2.6, floorY + 0.44, hd - 2.4);
+      const soupPot = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.65, 16), silverMetalMat);
+      soupPot.position.set(hw - 2.6, floorY + 1.20, hd - 2.4);
+      g.add(soupSt, soupPot);
+      addCBox(hw - 3.9, hw - 1.3, hd - 3.0, hd - 1.8, floorY, floorY + 1.6);
+
+      scene.add(g);
+
+      // 第一学生餐厅室内物理与防穿墙镜头
+      indoorPhysicsList.push({
+        getSurfaceHeight(wx, wz) {
+          const lx = wx - cX, lz = wz - cZ;
+          if (Math.abs(lx) <= hw + 0.5 && Math.abs(lz) <= hd + 0.5) return floorY;
+          return 0;
+        },
+        resolveLocalCollisions(wx, wz, curY) {
+          let lx = wx - cX, lz = wz - cZ;
+          if (Math.abs(lx) > hw + 2.5 || Math.abs(lz) > hd + 2.5) return { x: wx, z: wz, hit: false };
+          const r = 0.34, pMinY = curY + 0.25, pMaxY = curY + 1.55;
+          let hit = false;
+          for (let i = 0; i < cBoxes.length; i++) {
+            const b = cBoxes[i];
+            if (pMaxY <= b.minY || pMinY >= b.maxY) continue;
+            if (lx + r > b.minX && lx - r < b.maxX && lz + r > b.minZ && lz - r < b.maxZ) {
+              const dl = Math.abs((lx + r) - b.minX), dr = Math.abs(b.maxX - (lx - r));
+              const dt = Math.abs((lz + r) - b.minZ), db = Math.abs(b.maxZ - (lz - r));
+              const m = Math.min(dl, dr, dt, db);
+              if (m === dl) lx = b.minX - r; else if (m === dr) lx = b.maxX + r; else if (m === dt) lz = b.minZ - r; else lz = b.maxZ + r;
+              hit = true;
+            }
+          }
+          return { x: cX + lx, z: cZ + lz, hit };
+        },
+        clampIndoorCamera(pwx, pwz, py, cwx, cwz, cy) {
+          const plx = pwx - cX, plz = pwz - cZ;
+          if (Math.abs(plx) > hw - 0.3 || Math.abs(plz) > hd - 0.3 || py > f1H) return null;
+          return {
+            x: cX + Math.max(-hw + 0.85, Math.min(hw - 0.85, cwx - cX)),
+            y: Math.max(py + 0.85, Math.min(f1H - 0.45, cy)),
+            z: cZ + Math.max(-hd + 0.85, Math.min(hd - 0.85, cwz - cZ)),
+            maxDist: 2.8
+          };
+        }
+      });
+
+      registerLandmark('canteen_inside', '第一学生餐厅·室内', '明亮整洁一食堂大厅：4 大发光明档打饭窗口、不锈钢保温菜盆与 16 组校园餐桌椅', 0.692, 0.725, 0, 12, false, 0.692, 0.708, floorY, cX, cZ + hd - 2.6);
+    })();
     buildArchitecturalBlock({ u: 0.785, v: 0.702, du: 0.078, dv: 0.034, height: 18.5, floors: 6, mat: baseDormMat, pMat: masonryDormMat, isDorm: true });
     buildArchitecturalBlock({ u: 0.758, v: 0.728, du: 0.024, dv: 0.066, height: 18.5, floors: 6, mat: baseDormMat, pMat: masonryDormMat, isDorm: true, hasEntrance: false });
     buildArchitecturalBlock({ u: 0.562, v: 0.788, du: 0.072, dv: 0.036, height: 18.5, floors: 6, mat: baseDormMat, pMat: masonryDormMat, isDorm: true });
@@ -2353,6 +3022,66 @@
     buildArchitecturalBlock({ u: 0.788, v: 0.788, du: 0.076, dv: 0.036, height: 18.5, floors: 6, mat: baseDormMat, pMat: masonryDormMat, isDorm: true });
     registerLandmark('canteen', '生活服务与餐厅区', '生活区核心配套，白顶主体楼与周边公寓紧密衔接', 0.622, 0.754, 0, 21, true, 0.655, 0.708);
     registerLandmark('dorms', '东南学生公寓区', '6 层暖粉砖石学生公寓群，配分户隔断阳台与太阳能阵列', 0.735, 0.752, -0.5, 25, true, 0.785, 0.702);
+
+    // Flush ALL pooled TRUE 3D Recessed Windows (Interior Cavity + Sky-Reflecting Glass + 3D Frames & Mullions!)
+    if (winBayPositions.length > 0) {
+      const nW = winBayPositions.length;
+      const winInteriorMat = new THREE.MeshStandardMaterial({
+        color: 0x162230, roughness: 0.88, metalness: 0.05,
+        emissive: new THREE.Color(0x000000), emissiveIntensity: 0.72
+      });
+      windowEmissiveMats.push(winInteriorMat);
+      const winPaneMat = new THREE.MeshStandardMaterial({
+        color: 0x3b6e8c, roughness: 0.10, metalness: 0.78,
+        transparent: true, opacity: 0.68, envMapIntensity: 1.65
+      });
+      const winAlumMat = new THREE.MeshStandardMaterial({ color: 0x263342, roughness: 0.36, metalness: 0.72 });
+
+      const cavInst  = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 0.06), winInteriorMat, nW);
+      const glsInst  = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 0.04), winPaneMat, nW);
+      const hBarInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.09, 0.22), winAlumMat, nW * 3);
+      const vBarInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 1, 0.22), winAlumMat, nW * 3);
+      hBarInst.castShadow = true;
+      vBarInst.castShadow = true;
+
+      for (let i = 0; i < nW; i++) {
+        const p = winBayPositions[i];
+        const nx = Math.sin(p.rotY), nz = Math.cos(p.rotY);
+        const rx = Math.cos(p.rotY), rz = -Math.sin(p.rotY);
+
+        // 1. 室内深邃暗腔背板（夜间自动亮起暖灯！）
+        dummy.rotation.set(0, p.rotY, 0);
+        dummy.position.set(p.x + nx * 0.02, p.y, p.z + nz * 0.02);
+        dummy.scale.set(p.w - 0.10, p.h - 0.10, 1);
+        dummy.updateMatrix();
+        cavInst.setMatrixAt(i, dummy.matrix);
+
+        // 2. 反光建筑玻璃面
+        dummy.position.set(p.x + nx * 0.08, p.y, p.z + nz * 0.08);
+        dummy.scale.set(p.w - 0.12, p.h - 0.12, 1);
+        dummy.updateMatrix();
+        glsInst.setMatrixAt(i, dummy.matrix);
+
+        // 3. 3 条突出 3D 水平窗框与横棂（顶框、底框、上气窗横挺）
+        const yOffs = [p.h * 0.5 - 0.04, -p.h * 0.5 + 0.04, p.h * 0.18];
+        for (let k = 0; k < 3; k++) {
+          dummy.position.set(p.x + nx * 0.12, p.y + yOffs[k], p.z + nz * 0.12);
+          dummy.scale.set(p.w, 1, 1);
+          dummy.updateMatrix();
+          hBarInst.setMatrixAt(i * 3 + k, dummy.matrix);
+        }
+
+        // 4. 3 条突出 3D 竖向窗框与中挺（左边框、中间竖挺、右边框）
+        const xOffs = [-p.w * 0.5 + 0.04, 0, p.w * 0.5 - 0.04];
+        for (let k = 0; k < 3; k++) {
+          dummy.position.set(p.x + rx * xOffs[k] + nx * 0.12, p.y, p.z + rz * xOffs[k] + nz * 0.12);
+          dummy.scale.set(1, p.h, 1);
+          dummy.updateMatrix();
+          vBarInst.setMatrixAt(i * 3 + k, dummy.matrix);
+        }
+      }
+      scene.add(cavInst, glsInst, hBarInst, vBarInst);
+    }
 
     // Flush ALL pooled 3D Sunshades, Window Sills & AC Units via 3 ultra-fast InstancedMeshes!
     if (sunshadePositions.length > 0) {
@@ -3605,9 +4334,29 @@
       setCorridorLightIntensity, setPlayerPos,
       setSnowEnabled, updateSnow, getSnowFactor: () => snowFactor,
       setWeatherMode, updateWeather, getWeatherState, foliageCtrl,
-      getSurfaceHeight: (x, z, curY) => (b3Physics ? b3Physics.getSurfaceHeight(x, z, curY) : 0),
-      resolveCustomCollisions: (x, z, curY, r) => (b3Physics ? b3Physics.resolveLocalCollisions(x, z, curY, r) : { x, z, hit: false }),
-      clampIndoorCamera: (px, pz, py, cx, cz, cy) => (b3Physics ? b3Physics.clampIndoorCamera(px, pz, py, cx, cz, cy) : null),
+      getSurfaceHeight: (x, z, curY) => {
+        let best = 0;
+        for (let i = 0; i < indoorPhysicsList.length; i++) {
+          const h = indoorPhysicsList[i].getSurfaceHeight(x, z, curY);
+          if (h > best) best = h;
+        }
+        return best;
+      },
+      resolveCustomCollisions: (x, z, curY, r) => {
+        let cx = x, cz = z, anyHit = false;
+        for (let i = 0; i < indoorPhysicsList.length; i++) {
+          const res = indoorPhysicsList[i].resolveLocalCollisions(cx, cz, curY, r);
+          if (res.hit) { cx = res.x; cz = res.z; anyHit = true; }
+        }
+        return { x: cx, z: cz, hit: anyHit };
+      },
+      clampIndoorCamera: (px, pz, py, cx, cz, cy) => {
+        for (let i = 0; i < indoorPhysicsList.length; i++) {
+          const cl = indoorPhysicsList[i].clampIndoorCamera(px, pz, py, cx, cz, cy);
+          if (cl) return cl;
+        }
+        return null;
+      },
       getSatOverlay: () => satOverlayMesh
     };
   }
