@@ -8,15 +8,17 @@
 (function () {
   'use strict';
 
-  // 四位高精度二次元主角：全新「青霄仙子·东方风成女体 (170cm)」+ 三位学院主角（保留 13~18 组发丝/衣摆物理链！）
+  // 四位高精度二次元主角：全新「青霄仙子·混元3D原画1:1精模 (170cm·22骨骼绑定)」+ 三位学院主角！
   const MODEL_CONFIGS = {
     orientalLady: {
-      url: './models/hero_girl_v2.vrm',
-      cdnUrl: 'https://cdn.jsdelivr.net/gh/madjin/vrm-samples@master/vroid/beta/Sendagaya_Shino.vrm',
+      url: './models/hero_oriental_hunyuan_rigged.glb?v=38',
+      cdnUrl: null,
       targetHeight: 1.70,
       label: '青霄仙子',
       groundY: 0.015,
-      isOrientalLady: true
+      isRawGlb: true,
+      isAPoseRig: true,
+      armRestZ: 1.047
     },
     boy: {
       url: './models/hero_boy_v2.vrm',
@@ -154,7 +156,9 @@
     const { GLTFLoader, THREE_VRM } = libs;
 
     const loader = new GLTFLoader();
-    loader.register((parser) => new THREE_VRM.VRMLoaderPlugin(parser));
+    if (!cfg.isRawGlb) {
+      loader.register((parser) => new THREE_VRM.VRMLoaderPlugin(parser));
+    }
 
     let gltf;
     try {
@@ -165,6 +169,56 @@
       } else {
         throw localErr;
       }
+    }
+
+    // 分支 A：标准绑定 GLB 精模（如混元 3D 1:1 东方风成女体，22 根标准人形骨骼，正面对齐 +Z！）
+    if (cfg.isRawGlb) {
+      const sceneObj = gltf.scene;
+      sceneObj.rotation.y = Math.PI;
+      sceneObj.traverse((obj) => {
+        if (obj.isMesh || obj.isSkinnedMesh) {
+          obj.frustumCulled = false;
+          obj.castShadow = true;
+          obj.receiveShadow = false;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((m) => {
+            if (!m) return;
+            // 针对二次元日系三渲二通透观感微调材质：柔和微自发光消除死黑阴影、保持原画明快青白金质感！
+            if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.12);
+            if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.72);
+            if ('envMapIntensity' in m) m.envMapIntensity = 0.65;
+            if (m.emissive) {
+              m.emissive.setHex(0x363b40);
+              m.emissiveIntensity = 0.30;
+              m.userData._zpygBaseEmissive = m.emissive.clone();
+              loadedMToonMaterials.push(m);
+            }
+            if (m.map) m.map.anisotropy = 8;
+            m.needsUpdate = true;
+          });
+        }
+      });
+
+      sceneObj.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(sceneObj);
+      const rawHeight = Math.max(0.5, box.max.y - box.min.y);
+      const scale = cfg.targetHeight / rawHeight;
+      const minY = box.min.y;
+
+      const rawBoneNameMap = {};
+      for (const bName of BONE_NAMES) {
+        const node = sceneObj.getObjectByName(bName);
+        if (node) rawBoneNameMap[bName] = bName;
+      }
+      const hipsNode = sceneObj.getObjectByName('hips');
+      const restHipsY = hipsNode ? hipsNode.position.y : 0.90;
+
+      return {
+        key, vrm: null, scene: sceneObj, isRawGlb: true,
+        isAPoseRig: !!cfg.isAPoseRig, armRestZ: cfg.armRestZ || 0,
+        scale, minY, groundY: cfg.groundY,
+        restHipsY, rawRestHipsY: restHipsY, rawBoneNameMap, heroClaimed: false
+      };
     }
 
     const vrm = gltf.userData.vrm;
@@ -788,7 +842,23 @@
     const bones = {};
     let restHipsY = tpl.restHipsY;
 
-    if (isHero && !tpl.heroClaimed) {
+    if (tpl.isRawGlb) {
+      if (isHero && !tpl.heroClaimed) {
+        tpl.heroClaimed = true;
+        modelScene = tpl.scene;
+      } else {
+        const { SkeletonUtils } = window.ZPYG_VRM_LIBS;
+        modelScene = SkeletonUtils.clone(tpl.scene);
+      }
+      for (const bName of BONE_NAMES) {
+        const found = modelScene.getObjectByName(bName);
+        if (found) {
+          found.rotation.order = 'XYZ';
+          bones[bName] = found;
+        }
+      }
+      restHipsY = tpl.restHipsY;
+    } else if (isHero && !tpl.heroClaimed) {
       tpl.heroClaimed = true;
       vrmInstance = tpl.vrm;
       modelScene = vrmInstance.scene;
@@ -842,24 +912,25 @@
     contactShadow.position.y = tpl.groundY + 0.01;
     root.add(contactShadow);
 
-    // 若为「青霄仙子·东方风成女体」，装配全套 3D 东方仙侠立体配饰（胸口徽章、不对称广袖、燕尾长摆、飞天飘带、金玉发冠）
-    let orientalAnim = null;
-    if (tplKey === 'orientalLady' && vrmInstance) {
-      orientalAnim = buildOrientalLadyOutfitAndAccessories(vrmInstance);
-    }
-
     // 为四位主角挂载专属原神武器（右手握持 / 背部浮空双形态随时切换！）
     let weaponCtrl = null;
-    if (isHero && vrmInstance) {
-      const rawHand = vrmInstance.humanoid.getRawBoneNode('rightHand');
-      const rawChest = vrmInstance.humanoid.getRawBoneNode('chest') || vrmInstance.humanoid.getRawBoneNode('spine');
+    if (isHero && (vrmInstance || tpl.isRawGlb)) {
+      const rawHand = vrmInstance
+        ? vrmInstance.humanoid.getRawBoneNode('rightHand')
+        : bones.rightHand;
+      const rawChest = vrmInstance
+        ? (vrmInstance.humanoid.getRawBoneNode('chest') || vrmInstance.humanoid.getRawBoneNode('spine'))
+        : (bones.chest || bones.spine);
       if (rawHand && rawChest) {
         const wBuilt = buildHeroWeapon(tplKey);
         const handAnchor = new THREE.Group();
         // 正运动学精准解算右手掌心握持姿态：
-        // boy 长剑 / girlA 太刀：剑刃朝正前下方 (+0.21, -0.47, -0.86) 帅气斜指地面、刀刃竖直朝前、剑首在手腕后方！
-        // girlB 星辉权杖：杖顶星环高举朝正前上方 (+0.20, +0.92, -0.34)！
-        if (tplKey === 'girlB') {
+        // orientalLady (A-Pose 精模): 右手坐标 -Z 朝前，剑刃斜指前下方 (+0.18, -0.48, -0.86)
+        // boy 长剑 / girlA 太刀：剑刃朝正前下方；girlB 星辉权杖：杖顶星环高举朝正前上方！
+        if (tpl.isAPoseRig) {
+          handAnchor.position.set(0.036, -0.048, -0.008);
+          handAnchor.rotation.set(-0.34, -0.22, 0.0);
+        } else if (tplKey === 'girlB') {
           handAnchor.position.set(0.078, -0.032, -0.012);
           handAnchor.rotation.set(0.524, 0.785, 0.0);
         } else if (tplKey === 'girlA') {
@@ -873,7 +944,7 @@
 
         const backAnchor = new THREE.Group();
         // 原神同款背部浮空斜背：剑柄在右肩后上方、剑身斜向背心左下方（绝不朝天竖成天线！）
-        backAnchor.position.set(0.06, 0.24, 0.22);
+        backAnchor.position.set(0.06, tpl.isAPoseRig ? 0.16 : 0.24, tpl.isAPoseRig ? 0.20 : 0.22);
         backAnchor.rotation.set(-Math.PI * 0.56, 0.14, 0.52);
         rawChest.add(backAnchor);
 
@@ -890,8 +961,9 @@
     }
 
     root.userData.rig = {
-      tplKey, isGirl, isHero, vrm: vrmInstance, modelHolder, baseHolderY, contactShadow, bones, restHipsY,
-      weaponCtrl, orientalAnim,
+      tplKey, isGirl, isHero, vrm: vrmInstance, isAPoseRig: !!tpl.isAPoseRig, armRestZ: tpl.armRestZ || 0,
+      modelHolder, baseHolderY, contactShadow, bones, restHipsY,
+      weaponCtrl, orientalAnim: null,
       smooth: {
         moveW: 0,
         jogW: 0,
@@ -1183,12 +1255,20 @@
       setRotSmooth(B.leftToes,  0, 0, 0, kRoll);
       setRotSmooth(B.rightToes, 0, 0, 0, kRoll);
 
+      const aRest = rig.armRestZ || 0;
       setRotSmooth(B.leftShoulder,  0, 0, 0.08 * tuckW, kRoll);
       setRotSmooth(B.rightShoulder, 0, 0, -0.08 * tuckW, kRoll);
-      setRotSmooth(B.leftUpperArm,  lerp(1.16, -0.42, recoverW), 0.12 * tuckW,  lerp(1.22, 1.15, recoverW), kRoll);
-      setRotSmooth(B.rightUpperArm, lerp(1.12,  0.55, recoverW), -0.12 * tuckW, lerp(-1.22, -1.15, recoverW), kRoll);
-      setRotSmooth(B.leftLowerArm,  0, lerp(-1.46, -0.75, recoverW), 0, kRoll);
-      setRotSmooth(B.rightLowerArm, 0, lerp( 1.46,  1.15, recoverW), 0, kRoll);
+      setRotSmooth(B.leftUpperArm,  lerp(1.16, -0.42, recoverW), 0.12 * tuckW,  lerp(1.22, 1.15, recoverW) - aRest, kRoll);
+      setRotSmooth(B.rightUpperArm, lerp(1.12,  0.55, recoverW), -0.12 * tuckW, lerp(-1.22, -1.15, recoverW) + aRest, kRoll);
+      if (rig.isAPoseRig) {
+        const lEl = lerp(1.15, 0.55, recoverW);
+        const rEl = lerp(1.15, 0.85, recoverW);
+        setRotSmooth(B.leftLowerArm,  lEl * 0.78, -lEl * 0.35, 0, kRoll);
+        setRotSmooth(B.rightLowerArm, rEl * 0.78,  rEl * 0.35, 0, kRoll);
+      } else {
+        setRotSmooth(B.leftLowerArm,  0, lerp(-1.46, -0.75, recoverW), 0, kRoll);
+        setRotSmooth(B.rightLowerArm, 0, lerp( 1.46,  1.15, recoverW), 0, kRoll);
+      }
       setRotSmooth(B.leftHand,  0, 0, 0, kRoll);
       setRotSmooth(B.rightHand, 0, 0, 0, kRoll);
       applyRelaxedFingers(B, 1.2);
@@ -1565,14 +1645,34 @@
     setRotSmooth(B.leftToes,      lToesRx,  0, 0, kPose);
     setRotSmooth(B.rightToes,     rToesRx,  0, 0, kPose);
 
-    setRotSmooth(B.leftShoulder,  0, 0, lShldRz, kPose);
-    setRotSmooth(B.rightShoulder, 0, 0, rShldRz, kPose);
-    setRotSmooth(B.leftUpperArm,  lUpArmRx, lUpArmRy, lUpArmRz, kPose);
-    setRotSmooth(B.rightUpperArm, rUpArmRx, rUpArmRy, rUpArmRz, kPose);
-    setRotSmooth(B.leftLowerArm,  lLoArmRx, lLoArmRy, lLoArmRz, kPose);
-    setRotSmooth(B.rightLowerArm, rLoArmRx, rLoArmRy, rLoArmRz, kPose);
-    setRotSmooth(B.leftHand,      lHandRx,  lHandRy,  lHandRz,  kPose);
-    setRotSmooth(B.rightHand,     rHandRx,  rHandRy,  rHandRz,  kPose);
+    if (rig.isAPoseRig) {
+      // A-Pose 混元 3D 精模专属骨骼映射：
+      // 1) 上臂扣除原生 60° A-Pose 下垂基角 (armRestZ=1.047)，待机肩腋几乎零形变、完美保留原画广袖与薄纱肩弧！
+      // 2) 前臂沿斜下方向自然前屈 (rx=+bend*0.78, ry=∓bend*0.42)，挥手/奔跑/挥剑屈肘完全合乎人体解剖！
+      const aRest = rig.armRestZ || 1.047;
+      const idleScale = lerp(0.55, 1.0, mw);
+      setRotSmooth(B.leftShoulder,  0, 0, lShldRz * 0.42, kPose);
+      setRotSmooth(B.rightShoulder, 0, 0, rShldRz * 0.42, kPose);
+      const lRzAPose = (lUpArmRz - aRest) * (S.cheerBlend > 0.1 || S.airBlend > 0.1 ? 0.85 : lerp(0.68, 0.90, mw));
+      const rRzAPose = (rUpArmRz + aRest) * (S.waveBlend > 0.1 || S.cheerBlend > 0.1 || S.airBlend > 0.1 ? 0.85 : lerp(0.68, 0.90, mw));
+      setRotSmooth(B.leftUpperArm,  lUpArmRx * lerp(0.65, 1.0, mw), lUpArmRy, lRzAPose, kPose);
+      setRotSmooth(B.rightUpperArm, rUpArmRx * lerp(0.65, 1.0, mw), rUpArmRy, rRzAPose, kPose);
+      const lBend = clamp(-lLoArmRy, 0, 1.65) * idleScale;
+      const rBend = clamp( rLoArmRy, 0, 1.65) * (holdingWeapon ? 0.65 : idleScale);
+      setRotSmooth(B.leftLowerArm,  lBend * 0.78, -lBend * 0.36, lLoArmRz * 0.85, kPose);
+      setRotSmooth(B.rightLowerArm, rBend * 0.78,  rBend * 0.36, rLoArmRz * 0.85, kPose);
+      setRotSmooth(B.leftHand,      lHandRx * 0.5, lHandRy * 0.5, lHandRz * 0.5, kPose);
+      setRotSmooth(B.rightHand,     rHandRx * 0.5, rHandRy * 0.5, rHandRz * 0.5, kPose);
+    } else {
+      setRotSmooth(B.leftShoulder,  0, 0, lShldRz, kPose);
+      setRotSmooth(B.rightShoulder, 0, 0, rShldRz, kPose);
+      setRotSmooth(B.leftUpperArm,  lUpArmRx, lUpArmRy, lUpArmRz, kPose);
+      setRotSmooth(B.rightUpperArm, rUpArmRx, rUpArmRy, rUpArmRz, kPose);
+      setRotSmooth(B.leftLowerArm,  lLoArmRx, lLoArmRy, lLoArmRz, kPose);
+      setRotSmooth(B.rightLowerArm, rLoArmRx, rLoArmRy, rLoArmRz, kPose);
+      setRotSmooth(B.leftHand,      lHandRx,  lHandRy,  lHandRz,  kPose);
+      setRotSmooth(B.rightHand,     rHandRx,  rHandRy,  rHandRz,  kPose);
+    }
 
     // 手指自然并拢微蜷（待机柔和 0.92，彻底消除张开僵手！握武器时右手紧握剑柄！）
     const fingerCurl = S.waveBlend > 0.3 ? 0.18 : lerp(0.92, 1.32, rw * mw);
