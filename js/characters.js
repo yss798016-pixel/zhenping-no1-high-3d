@@ -246,34 +246,45 @@
 
   function applyRelaxedFingers(bones, curlAmount, rightGrip = false) {
     const c = clamp(curlAmount, 0, 1.85);
-    // 真实人手自然放松梯度：食指微弯 -> 中指 -> 无名指 -> 小指依次收拢成柔和自然弧度
+    // 真实人手自然并拢 + 梯度微蜷（Proximal.y 内收消除 VRM 默认海星式张指，食指->小指柔和递进弯曲！）
+    // [名称, 内收角Y(左正右负向中指靠拢), 近节Z, 中节Z, 远节Z]
     const fingerSpecs = [
-      ['Index',  0.46, 0.54, 0.34],
-      ['Middle', 0.58, 0.68, 0.44],
-      ['Ring',   0.70, 0.80, 0.54],
-      ['Little', 0.82, 0.92, 0.62]
+      ['Index',   0.10, 0.42, 0.52, 0.34],
+      ['Middle',  0.00, 0.52, 0.64, 0.42],
+      ['Ring',   -0.08, 0.64, 0.76, 0.50],
+      ['Little', -0.15, 0.76, 0.88, 0.58]
     ];
-    const rCurl = rightGrip ? 1.62 : c;
-    for (const [f, p1, p2, p3] of fingerSpecs) {
+    const rCurl = rightGrip ? 1.55 : c;
+    const addFactor = clamp(c, 0.4, 1.0);
+    for (const [f, addY, p1, p2, p3] of fingerSpecs) {
       const lP = bones['left' + f + 'Proximal'];
       const lI = bones['left' + f + 'Intermediate'];
       const lD = bones['left' + f + 'Distal'];
-      if (lP) lP.rotation.set(0, 0, p1 * c);
+      if (lP) lP.rotation.set(0, addY * addFactor, p1 * c);
       if (lI) lI.rotation.set(0, 0, p2 * c);
       if (lD) lD.rotation.set(0, 0, p3 * c);
 
       const rP = bones['right' + f + 'Proximal'];
       const rI = bones['right' + f + 'Intermediate'];
       const rD = bones['right' + f + 'Distal'];
-      if (rP) rP.rotation.set(0, 0, -p1 * rCurl);
+      if (rP) rP.rotation.set(0, -addY * (rightGrip ? 1.0 : addFactor), -p1 * rCurl);
       if (rI) rI.rotation.set(0, 0, -p2 * rCurl);
       if (rD) rD.rotation.set(0, 0, -p3 * rCurl);
     }
-    // 拇指自然贴靠食指外侧（挥剑握柄时紧扣剑柄）
-    if (bones.leftThumbProximal) bones.leftThumbProximal.rotation.set(0.18 * c, -0.34 * c, 0.26 * c);
-    if (bones.leftThumbIntermediate) bones.leftThumbIntermediate.rotation.set(0, -0.28 * c, 0.14 * c);
-    if (bones.rightThumbProximal) bones.rightThumbProximal.rotation.set(0.18 * rCurl, 0.34 * rCurl, -0.26 * rCurl);
-    if (bones.rightThumbIntermediate) bones.rightThumbIntermediate.rotation.set(0, 0.28 * rCurl, -0.14 * rCurl);
+    // 拇指严格正运动学贴合：自然下垂顺贴食指前内侧（彻底消除侧视拇指前翘缝隙！）；握武器时环扣剑柄！
+    const lTh = clamp(c, 0.3, 1.35);
+    if (bones.leftThumbProximal)      bones.leftThumbProximal.rotation.set(-0.05 * lTh,  0.74 * lTh,  0.11 * lTh);
+    if (bones.leftThumbIntermediate)  bones.leftThumbIntermediate.rotation.set(0,        0.27 * lTh,  0.20 * lTh);
+    if (bones.leftThumbDistal)        bones.leftThumbDistal.rotation.set(0,              0.16 * lTh,  0.16 * lTh);
+    if (rightGrip) {
+      if (bones.rightThumbProximal)     bones.rightThumbProximal.rotation.set(-0.18, -0.50, -0.44);
+      if (bones.rightThumbIntermediate) bones.rightThumbIntermediate.rotation.set(0,   -0.24, -0.38);
+      if (bones.rightThumbDistal)       bones.rightThumbDistal.rotation.set(0,         -0.12, -0.28);
+    } else {
+      if (bones.rightThumbProximal)     bones.rightThumbProximal.rotation.set(-0.05 * lTh, -0.74 * lTh, -0.11 * lTh);
+      if (bones.rightThumbIntermediate) bones.rightThumbIntermediate.rotation.set(0,       -0.27 * lTh, -0.20 * lTh);
+      if (bones.rightThumbDistal)       bones.rightThumbDistal.rotation.set(0,             -0.16 * lTh, -0.16 * lTh);
+    }
   }
 
   // =========================================================================
@@ -445,13 +456,18 @@
       if (rawHand && rawChest) {
         const wBuilt = buildHeroWeapon(tplKey);
         const handAnchor = new THREE.Group();
-        // 精准贴合右手掌心：法杖竖直向上举托星环；长剑与太刀则按原神单手剑姿态帅气斜指前下方！
+        // 正运动学精准解算右手掌心握持姿态：
+        // boy 长剑 / girlA 太刀：剑刃朝正前下方 (+0.21, -0.47, -0.86) 帅气斜指地面、刀刃竖直朝前、剑首在手腕后方！
+        // girlB 星辉权杖：杖顶星环高举朝正前上方 (+0.20, +0.92, -0.34)！
         if (tplKey === 'girlB') {
-          handAnchor.position.set(0.072, -0.024, -0.012);
-          handAnchor.rotation.set(0.08, 0.04, 0);
+          handAnchor.position.set(0.078, -0.032, -0.012);
+          handAnchor.rotation.set(0.524, 0.785, 0.0);
+        } else if (tplKey === 'girlA') {
+          handAnchor.position.set(0.082, -0.036, -0.010);
+          handAnchor.rotation.set(0.349, -0.873, -1.571);
         } else {
-          handAnchor.position.set(0.076, -0.024, -0.012);
-          handAnchor.rotation.set(Math.PI * 0.64, 0.12, -0.14);
+          handAnchor.position.set(0.082, -0.036, -0.010);
+          handAnchor.rotation.set(0.349, -0.873, 0.0);
         }
         rawHand.add(handAnchor);
 
@@ -825,11 +841,11 @@
     const landDip  = -Math.sin(S.landSquash * Math.PI) * 0.095;
     const idleBreathY = breath * 0.005 * (1 - mw);
 
-    let targetHipsXPos = (idleShift * 0.011 * (1 - mw)) + locoSway;
+    let targetHipsXPos = ((0.014 + idleShift * 0.008) * (1 - mw)) + locoSway;
     let targetHipsYPos = restHipsY + idleBreathY + locoBob + dashDip + landDip;
     let targetHipsZPos = 0;
 
-    // 3. 躯干 / 脊柱 / 胸腔反旋与抬头（步态优雅流动，奔跑飒爽灵动！）
+    // 3. 躯干 / 脊柱 / 胸腔反旋与抬头（静止时自然微侧重心 Contrapposto，像真人一样松弛不僵硬！）
     const stormLean = weatherState.stormFactor * 0.06;
     const leanHips  = lerp(lerp(GAIT_PROFILES.walk.leanHips,  GAIT_PROFILES.jog.leanHips,  jw), GAIT_PROFILES.sprint.leanHips,  rw) * mw;
     const leanSpine = lerp(lerp(GAIT_PROFILES.walk.leanSpine, GAIT_PROFILES.jog.leanSpine, jw), GAIT_PROFILES.sprint.leanSpine, rw) * mw;
@@ -839,16 +855,16 @@
     const pelRz = sampleGaitChannel('pelvisRz', uL, jw, rw) * (isGirl ? 1.25 : 0.80) * mw;
 
     let hipsRx = leanHips - 0.15 * dw;
-    let hipsRy = pelRy;
-    let hipsRz = -idleShift * 0.016 * (1 - mw) + pelRz - S.turnLean * 0.40 * mw;
+    let hipsRy = pelRy - 0.04 * (1 - mw);
+    let hipsRz = (0.022 - idleShift * 0.010) * (1 - mw) + pelRz - S.turnLean * 0.40 * mw;
 
     let spineRx = leanSpine - 0.22 * dw - stormLean - Math.sin(S.landSquash * Math.PI) * 0.10;
-    let spineRy = -pelRy * 0.65;
-    let spineRz = -hipsRz * 0.58;
+    let spineRy = -pelRy * 0.65 + 0.03 * (1 - mw);
+    let spineRz = -hipsRz * 0.65;
 
     let chestRx = leanChest - 0.16 * dw + breath * 0.016 * (1 - mw);
     let chestRy = -pelRy * 0.82;
-    let chestRz = -hipsRz * 0.36;
+    let chestRz = -hipsRz * 0.35;
 
     // 头部稳稳水平注视前方，完全抵消躯干前倾与左右微摆
     const counterPitch = -(hipsRx + spineRx + chestRx) * 0.86;
@@ -857,25 +873,24 @@
     let neckRz = -S.turnLean * 0.18 * mw;
 
     let headRx = counterPitch * 0.52 + breath * 0.012 * (1 - mw);
-    let headRy = -chestRy * 0.36 + (lookAtYaw !== null && lookAtYaw !== undefined ? clamp(lookAtYaw, -0.72, 0.72) : 0);
-    let headRz = idleShift * 0.020 * (1 - mw) - S.turnLean * 0.22 * mw;
+    let headRy = -chestRy * 0.36 + (lookAtYaw !== null && lookAtYaw !== undefined ? clamp(lookAtYaw, -0.72, 0.72) : (-0.035 * (1 - mw)));
+    let headRz = (0.026 + idleShift * 0.014) * (1 - mw) - S.turnLean * 0.22 * mw;
 
-    // 4. 下肢八相位生物力学样条采样（双折膝缓冲 + 蹬地提腿 + 自然脚踝滚转，绝不反弯或僵直！）
+    // 4. 下肢八相位生物力学样条采样（静止时左膝微松弛、右腿承重，告别军姿立正！）
     const idleStanceZ = isGirl ? 0.018 : 0.042;
     const strideScale = isGirl ? 0.94 : 1.0;
 
-    let lUpLegRx = sampleGaitChannel('hipX', uL, jw, rw) * strideScale * mw * (1 - dw * 0.35) + 0.62 * dw;
-    let rUpLegRx = sampleGaitChannel('hipX', uR, jw, rw) * strideScale * mw * (1 - dw * 0.35) - 0.56 * dw;
-    // 女生步态双膝轻微内收呈优雅猫步直线，男生自然平行
+    let lUpLegRx = (0.08 * (1 - mw)) + sampleGaitChannel('hipX', uL, jw, rw) * strideScale * mw * (1 - dw * 0.35) + 0.62 * dw;
+    let rUpLegRx = (-0.02 * (1 - mw)) + sampleGaitChannel('hipX', uR, jw, rw) * strideScale * mw * (1 - dw * 0.35) - 0.56 * dw;
     const walkAdduct = isGirl ? 0.022 : -0.010;
-    let lUpLegRz = lerp(-idleStanceZ, walkAdduct, mw);
+    let lUpLegRz = lerp(-idleStanceZ - 0.015, walkAdduct, mw);
     let rUpLegRz = lerp( idleStanceZ, -walkAdduct, mw);
 
     const landKnee = Math.sin(S.landSquash * Math.PI) * 0.42;
-    let lLoLegRx = -clamp(-sampleGaitChannel('kneeX', uL, jw, rw) * mw + 0.035 * (1 - mw) + 0.66 * dw + landKnee, 0, 2.08);
-    let rLoLegRx = -clamp(-sampleGaitChannel('kneeX', uR, jw, rw) * mw + 0.035 * (1 - mw) + 0.90 * dw + landKnee, 0, 2.08);
+    let lLoLegRx = -clamp(-sampleGaitChannel('kneeX', uL, jw, rw) * mw + 0.13 * (1 - mw) + 0.66 * dw + landKnee, 0, 2.08);
+    let rLoLegRx = -clamp(-sampleGaitChannel('kneeX', uR, jw, rw) * mw + 0.03 * (1 - mw) + 0.90 * dw + landKnee, 0, 2.08);
 
-    let lFootRx = sampleGaitChannel('footX', uL, jw, rw) * mw;
+    let lFootRx = sampleGaitChannel('footX', uL, jw, rw) * mw + 0.045 * (1 - mw);
     let rFootRx = sampleGaitChannel('footX', uR, jw, rw) * mw;
     let lToesRx = sampleGaitChannel('toesX', uL, jw, rw) * mw;
     let rToesRx = sampleGaitChannel('toesX', uR, jw, rw) * mw;
@@ -895,39 +910,44 @@
     }
 
     const idleW = 1 - mw;
-    // 静止时比行走更柔和地微靠身体，肘部自然弯曲 ~20°~24° 并略微前带（告别僵尸直臂！）
-    const armOutZ = lerp(isGirl ? 1.38 : 1.36, isGirl ? 1.33 : 1.31, mw);
+    // 真人正运动学精确解算肩臂参数：
+    // 1) 肩膀自然斜溜下沉 (男 0.12 / 女 0.08)，彻底消除衣架硬肩！
+    // 2) 女生肩窄且有百褶裙摆，大臂外展留出 2.5cm 优雅余量 (armOutZ=1.25)，双手完整垂于裙摆外侧零穿模！
+    // 3) 大臂贴合肋侧微后垂 (-0.08)，小臂轻柔微屈 11° (lowerArm.y=∓0.20)，掌心自然朝向大腿！
+    const armOutZ = lerp(isGirl ? 1.25 : 1.36, isGirl ? 1.24 : 1.31, mw);
     const lArmSw = sampleGaitChannel('armX', uArmL, jw, rw) * mw;
     const rArmSw = sampleGaitChannel('armX', uArmR, jw, rw) * mw;
-    const lElb   = lerp(isGirl ? 0.34 : 0.30, sampleGaitChannel('elbowY', uArmL, jw, rw), mw);
-    const rElb   = lerp(isGirl ? 0.34 : 0.30, sampleGaitChannel('elbowY', uArmR, jw, rw), mw);
+    const lElb   = lerp(0.20, sampleGaitChannel('elbowY', uArmL, jw, rw), mw);
+    const rElb   = lerp(0.20, sampleGaitChannel('elbowY', uArmR, jw, rw), mw);
 
-    let lShldRz =  0.05 + breath * 0.014 * idleW - lArmSw * 0.08;
-    let rShldRz = -0.05 - breath * 0.014 * idleW + rArmSw * 0.08;
+    const idleShld = isGirl ? 0.08 : 0.12;
+    let lShldRz =  lerp(idleShld, 0.05, mw) + breath * 0.012 * idleW - lArmSw * 0.08;
+    let rShldRz = -lerp(holdingWeapon ? 0.10 : idleShld, 0.05, mw) - breath * 0.012 * idleW + rArmSw * 0.08;
 
-    // 静止时略带微妙不对称微姿态（左臂轻垂微屈，右臂持武器时微微后展斜握剑！）
-    let lUpArmRx = lArmSw + lerp(0.05, 0.08, jw) * mw + 0.06 * idleW;
-    let rUpArmRx = rArmSw + lerp(0.05, 0.08, jw) * mw + (holdingWeapon ? -0.14 : 0.04) * idleW;
-    let lUpArmRy =  0.10 * idleW - (0.08 * jw + 0.06 * rw) * mw;
-    let rUpArmRy = -0.10 * idleW + (0.08 * jw + 0.06 * rw) * mw;
-    let lUpArmRz =  armOutZ - (0.04 * jw + 0.08 * rw) * mw - breath * 0.014 * idleW;
-    let rUpArmRz = -armOutZ + (0.04 * jw + 0.08 * rw) * mw + breath * 0.014 * idleW + (holdingWeapon ? 0.14 * idleW : 0);
+    let lUpArmRx = lArmSw + lerp(0.05, 0.08, jw) * mw - 0.08 * idleW;
+    let rUpArmRx = rArmSw + lerp(0.05, 0.08, jw) * mw + (holdingWeapon ? -0.06 : -0.07) * idleW;
+    let lUpArmRy = -(0.08 * jw + 0.06 * rw) * mw;
+    let rUpArmRy =  (0.08 * jw + 0.06 * rw) * mw;
+    let lUpArmRz =  armOutZ - (0.04 * jw + 0.08 * rw) * mw - breath * 0.010 * idleW;
+    let rUpArmRz = holdingWeapon
+      ? lerp(-1.24, -armOutZ + (0.04 * jw + 0.08 * rw), mw) + breath * 0.010 * idleW
+      : (-armOutZ + (0.04 * jw + 0.08 * rw) * mw + breath * 0.010 * idleW);
 
-    // 手臂自然内旋（负 X 旋转把掌心柔和转向大腿与后方，手背自然朝外前方，彻底告别翻掌企鹅手！）
-    let lLoArmRx = -0.34 * idleW;
-    let rLoArmRx = (holdingWeapon ? -0.14 : -0.34) * idleW;
+    // 极轻微前臂旋前 (-0.06)，让手背顺滑朝外、掌心自然朝向大腿（绝不过度拧手！）
+    let lLoArmRx = -0.06 * idleW;
+    let rLoArmRx = (holdingWeapon ? -0.08 : -0.06) * idleW;
     let lLoArmRy = -lElb;
-    let rLoArmRy =  holdingWeapon ? lerp(0.36, rElb, mw) : rElb;
+    let rLoArmRy =  holdingWeapon ? lerp(0.34, rElb, mw) : rElb;
     let lLoArmRz = 0;
     let rLoArmRz = 0;
 
-    // 手腕向内轻收贴合腿侧（左正右负为向躯干内收，彻底治愈手腕外翘！）
-    let lHandRx = -lArmSw * 0.12;
-    let lHandRy = -0.08 * idleW;
-    let lHandRz =  0.14 * idleW + 0.04 * mw;
-    let rHandRx = -rArmSw * 0.12;
-    let rHandRy =  holdingWeapon ? 0.16 : (0.08 * idleW);
-    let rHandRz =  holdingWeapon ? -0.16 : (-0.14 * idleW - 0.04 * mw);
+    // 手腕顺直柔和微内贴（左 +0.06 / 右 -0.06），持剑时手腕微扣使剑锋直指前下方！
+    let lHandRx = -lArmSw * 0.10;
+    let lHandRy = -0.04 * idleW;
+    let lHandRz =  0.06 * idleW + 0.03 * mw;
+    let rHandRx = holdingWeapon ? lerp(0.04, -rArmSw * 0.10, mw) : (-rArmSw * 0.10);
+    let rHandRy = holdingWeapon ? lerp(0.10, 0.04, mw) : (0.04 * idleW);
+    let rHandRz = holdingWeapon ? -0.08 : (-0.06 * idleW - 0.03 * mw);
 
     // 原神元素挥斩二连击（按 X 或点击 ⚡ 挥斩触发，持续 0.46s！）
     if (attackTime > 0.001 && !isSwimming && !isSitting) {
@@ -1126,8 +1146,8 @@
     setRotSmooth(B.leftHand,      lHandRx,  lHandRy,  lHandRz,  kPose);
     setRotSmooth(B.rightHand,     rHandRx,  rHandRy,  rHandRz,  kPose);
 
-    // 手指自然梯度卷曲（待机柔和微蜷 0.85，告别僵硬大摊手！握武器时右手紧握剑柄！）
-    const fingerCurl = S.waveBlend > 0.3 ? 0.18 : lerp(0.86, 1.32, rw * mw);
+    // 手指自然并拢微蜷（待机柔和 0.92，彻底消除张开僵手！握武器时右手紧握剑柄！）
+    const fingerCurl = S.waveBlend > 0.3 ? 0.18 : lerp(0.92, 1.32, rw * mw);
     applyRelaxedFingers(B, fingerCurl, holdingWeapon || attackTime > 0);
 
     // 11. 接触阴影缩放 + 眼神微表情 + SpringBone 动态风力

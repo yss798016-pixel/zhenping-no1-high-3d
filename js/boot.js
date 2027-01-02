@@ -39,7 +39,7 @@ async function boot() {
   setStatus('正在初始化 3D 校园引擎...', false);
 
   try {
-    const v = '35b';
+    const v = '36b';
     await loadScript(`./js/textures.js?v=${v}`);
     await loadScript(`./js/audio.js?v=${v}`);
     await loadScript(`./js/postfx.js?v=${v}`);
