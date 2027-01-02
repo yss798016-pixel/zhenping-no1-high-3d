@@ -39,9 +39,10 @@ async function boot() {
   setStatus('正在初始化 3D 校园引擎...', false);
 
   try {
-    const v = '32b';
+    const v = '33';
     await loadScript(`./js/textures.js?v=${v}`);
     await loadScript(`./js/audio.js?v=${v}`);
+    await loadScript(`./js/postfx.js?v=${v}`);
     await loadScript(`./js/characters.js?v=${v}`);
     await loadScript(`./js/foliage.js?v=${v}`);
     await loadScript(`./js/builders.js?v=${v}`);

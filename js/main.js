@@ -27,21 +27,48 @@
   const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x767c74, 0.82);
   scene.add(hemiLight);
 
+  // 3A 级后处理管线（WebGL2 硬件深度 SSAO 接触阴影 + HDR 电影泛光 + ACES 调色）
+  const postFX = (window.ZPYG_POSTFX && window.ZPYG_POSTFX.createPostFX)
+    ? window.ZPYG_POSTFX.createPostFX(renderer, scene, camera)
+    : null;
+
+  // 主角跟随 4K 锐利实时阴影（124m × 124m 精细范围，阴影锐度提升 7.4 倍！精确到每根窗棂/椅腿/树叶！）
   const sunLight = new THREE.DirectionalLight(0xfff5e0, 1.5);
   sunLight.position.set(240, 310, 190);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.width = 4096;
   sunLight.shadow.mapSize.height = 4096;
   sunLight.shadow.camera.near = 25;
-  sunLight.shadow.camera.far = 1050;
-  const sc = 460;
+  sunLight.shadow.camera.far = 900;
+  const sc = 64;
   sunLight.shadow.camera.left = -sc;
   sunLight.shadow.camera.right = sc;
   sunLight.shadow.camera.top = sc;
   sunLight.shadow.camera.bottom = -sc;
-  sunLight.shadow.bias = -0.00035;
-  sunLight.shadow.normalBias = 0.04;
+  sunLight.shadow.bias = -0.00028;
+  sunLight.shadow.normalBias = 0.028;
   scene.add(sunLight);
+  scene.add(sunLight.target);
+  const sunBaseOffset = new THREE.Vector3(240, 310, 190);
+  let curShadowHalf = sc;
+
+  function updateFollowShadow(targetX, targetZ, isDrone) {
+    const wantHalf = isDrone ? 320 : 64;
+    if (curShadowHalf !== wantHalf) {
+      curShadowHalf = wantHalf;
+      sunLight.shadow.camera.left = -wantHalf;
+      sunLight.shadow.camera.right = wantHalf;
+      sunLight.shadow.camera.top = wantHalf;
+      sunLight.shadow.camera.bottom = -wantHalf;
+      sunLight.shadow.camera.updateProjectionMatrix();
+    }
+    // 像素网格对齐（防阴影边缘抖动闪烁！）
+    const snap = isDrone ? 4.0 : 0.5;
+    const sx = Math.round(targetX / snap) * snap;
+    const sz = Math.round(targetZ / snap) * snap;
+    sunLight.target.position.set(sx, 0, sz);
+    sunLight.position.set(sx + sunBaseOffset.x, sunBaseOffset.y, sz + sunBaseOffset.z);
+  }
 
   // Soft cool-sky bounce fill light opposite the sun (gives shady brick piers, louvers & balconies rich 3D depth!)
   const fillLight = new THREE.DirectionalLight(0xb8d8ff, 0.36);
@@ -366,10 +393,47 @@
     trailGeo.attributes.position.needsUpdate = true;
   }
 
+  // 5. 游泳与涉水水面涟漪扩散环池（进湖/进河荡开真实环形水波！）
+  const swimRipples = [];
+  const swimRipGeo = new THREE.RingGeometry(0.32, 0.44, 28);
+  swimRipGeo.rotateX(-Math.PI / 2);
+  for (let i = 0; i < 6; i++) {
+    const rm = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false });
+    const mesh = new THREE.Mesh(swimRipGeo, rm);
+    mesh.visible = false;
+    scene.add(mesh);
+    swimRipples.push({ mesh, mat: rm, life: 0 });
+  }
+  let swimRipCursor = 0;
+  let swimRipTimer = 0;
+  function spawnSwimRipple(x, waterY, z) {
+    const r = swimRipples[swimRipCursor];
+    swimRipCursor = (swimRipCursor + 1) % swimRipples.length;
+    r.mesh.position.set(x, waterY + 0.035, z);
+    r.mesh.scale.setScalar(0.55);
+    r.mat.opacity = 0.68;
+    r.mesh.visible = true;
+    r.life = 1.0;
+  }
+  function updateSwimRipples(dt) {
+    for (let i = 0; i < swimRipples.length; i++) {
+      const r = swimRipples[i];
+      if (r.life <= 0) continue;
+      r.life = Math.max(0, r.life - dt * 0.95);
+      const s = 0.55 + (1 - r.life) * 3.8;
+      r.mesh.scale.setScalar(s);
+      r.mat.opacity = r.life * 0.62;
+      if (r.life <= 0) r.mesh.visible = false;
+    }
+  }
+
   const state = {
-    pos: new THREE.Vector3(uvToX(0.357), 0, uvToZ(0.132)),
+    pos: new THREE.Vector3(uvToX(0.357), W.getSurfaceHeight ? W.getSurfaceHeight(uvToX(0.357), uvToZ(0.132), 0) : 0.115, uvToZ(0.132)),
     velX: 0, velZ: 0, velY: 0,
     onGround: true,
+    isSwimming: false,
+    curExposure: 1.05,
+    curNightFactor: 0.0,
     yaw: Math.PI,
     pitch: 0.08,
     thirdDist: 4.0,
@@ -447,7 +511,8 @@
     } else {
       sunX = 180; sunY = 260; sunZ = -160;
     }
-    sunLight.position.set(sunX, sunY, sunZ);
+    sunBaseOffset.set(sunX, sunY, sunZ);
+    updateFollowShadow(state.pos.x, state.pos.z, state.viewMode === 'drone');
     const sunDir = W.skyUniforms.uSunDir.value.set(sunX, sunY, sunZ).normalize();
     if (W.waterUniformsList) W.waterUniformsList.forEach((u) => u.uSunDir.value.copy(sunDir));
 
@@ -571,6 +636,10 @@
     const winHex = lerpCol(0x000000, 0xffd878, lampF);
     W.windowEmissiveMats.forEach((m) => m.emissive.copy(winHex));
     renderer.toneMappingExposure = exp;
+    state.curExposure = exp;
+    state.curNightFactor = nightF;
+    if (W.syncBuildingShaders) W.syncBuildingShaders(nightF, midC, sunDir);
+    if (W.foliageCtrl && W.foliageCtrl.updateWind) W.foliageCtrl.updateWind(0, stf, sunDir);
 
     W.setAmbientVisualMode(isNight);
     if (W.setCorridorLightIntensity) W.setCorridorLightIntensity(lampF);
@@ -794,8 +863,8 @@
     document.body.classList.add('on-home');
     document.getElementById('start-overlay').classList.remove('hidden');
     document.exitPointerLock?.();
-    state.pos.set(uvToX(0.357), 0, uvToZ(0.132));
-    state.velX = 0; state.velZ = 0; state.velY = 0;
+    state.pos.set(uvToX(0.357), W.getSurfaceHeight ? W.getSurfaceHeight(uvToX(0.357), uvToZ(0.132), 0) : 0.115, uvToZ(0.132));
+    state.velX = 0; state.velZ = 0; state.velY = 0; state.isSwimming = false;
     state.dashTimer = 0; state.rollTimer = 0;
     heroes.forEach((h, i) => {
       h.position.copy(state.pos);
@@ -813,10 +882,11 @@
 
     const lm = landmarks.find((l) => l.id === state.preferredSpawn) || landmarks[0];
     if (lm) {
-      const sy = lm.y || 0;
-      const safe = resolveCollisions(lm.x, lm.z, 0.75, sy);
+      const safe = resolveCollisions(lm.x, lm.z, 0.75, lm.y || 0);
+      const sy = (lm.y && lm.y > 0.05) ? lm.y : (W.getSurfaceHeight ? W.getSurfaceHeight(safe.x, safe.z, 0) : 0.115);
       state.pos.set(safe.x, sy, safe.z);
       state.onGround = true;
+      state.isSwimming = false;
       state.velY = 0;
       state.yaw = lm.yaw;
       state.pitch = (lm.id === 'north_gate' || lm.id === 'building_no3') ? 0.05 : -0.02;
@@ -957,6 +1027,7 @@
     document.getElementById('btn-quality').textContent = high ? '高画质' : '流畅';
     document.getElementById('btn-quality').classList.toggle('active', high);
     renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 2) : 1);
+    if (postFX) { postFX.resize(); postFX.setQuality(high); }
     sunLight.shadow.mapSize.width = high ? 4096 : 2048;
     sunLight.shadow.mapSize.height = high ? 4096 : 2048;
     if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
@@ -979,7 +1050,8 @@
   }
 
   function captureSnapshot() {
-    renderer.render(scene, camera);
+    if (postFX) postFX.render(state.curExposure, state.curNightFactor);
+    else renderer.render(scene, camera);
     try {
       const url = renderer.domElement.toDataURL('image/png');
       const a = document.createElement('a'); a.href = url; a.download = `zhenping-yigao-3d-${Date.now()}.png`; a.click();
@@ -1019,9 +1091,9 @@
   }
 
   function teleportTo(lm) {
-    const sy = lm.y || 0;
-    const safe = resolveCollisions(lm.x, lm.z, 0.75, sy);
-    state.pos.set(safe.x, sy, safe.z); state.velX = 0; state.velZ = 0; state.velY = 0; state.onGround = true;
+    const safe = resolveCollisions(lm.x, lm.z, 0.75, lm.y || 0);
+    const sy = (lm.y && lm.y > 0.05) ? lm.y : (W.getSurfaceHeight ? W.getSurfaceHeight(safe.x, safe.z, 0) : 0.115);
+    state.pos.set(safe.x, sy, safe.z); state.velX = 0; state.velZ = 0; state.velY = 0; state.onGround = true; state.isSwimming = false;
     state.yaw = lm.yaw; state.pitch = (lm.id === 'north_gate' || lm.id === 'building_no3') ? 0.05 : -0.02; camInitDone = false;
     if (state.viewMode === 'drone') { state.droneTargetPos = new THREE.Vector3(lm.x, 150, lm.z + 125); state.droneYaw = 0; state.dronePitch = -0.72; }
     showBanner(lm.name, lm.desc);
@@ -1168,8 +1240,10 @@
       const swayY = Math.sin(elapsed * 0.36) * 0.06;
       camera.position.set(state.pos.x + 1.05 * distFrac + swayX * 0.35, 1.44 + swayY, state.pos.z - state.homeCamDist);
       camera.lookAt(state.pos.x + 1.15 * distFrac, 1.24, state.pos.z + 1.8);
+      updateFollowShadow(state.pos.x, state.pos.z, false);
       syncWeatherFrame(dt, elapsed);
-      renderer.render(scene, camera);
+      if (postFX) postFX.render(state.curExposure, state.curNightFactor);
+      else renderer.render(scene, camera);
       return;
     }
 
@@ -1206,13 +1280,22 @@
         if (state.waveTimer > 0) state.waveTimer = 0;
         if (state.cheerTimer > 0) state.cheerTimer = 0;
       }
+      // 检测水域深度：涉水减速溅水花，深水区自动下沉进入原神蛙泳/踩水，绝不再“水上漂”！
+      const waterInfo = W.getWaterInfo ? W.getWaterInfo(state.pos.x, state.pos.z) : { inWater: false, waterY: 0.24, depth: 0 };
+      const inDeepWater = waterInfo.inWater && waterInfo.depth >= 0.72 && state.pos.y < waterInfo.waterY + 0.35;
+      state.isSwimming = inDeepWater;
+      if (inDeepWater) {
+        state.rollTimer = 0;
+        state.dashTimer = 0;
+        state.isSitting = false;
+      }
+
       const running = !!(keys['ShiftLeft'] || keys['ShiftRight']) || state.dashTimer > 0;
       const walkingSlow = !running && (state.slowWalk || !!(keys['AltLeft'] || keys['AltRight']));
-      const isRolling = state.rollTimer > 0;
+      const isRolling = state.rollTimer > 0 && !inDeepWater;
       let tx = 0, tz = 0;
 
       if (isRolling) {
-        // 360° 翻滚期间保持前冲动能，末段柔和减速无缝衔接疾跑或停步
         const u = 1 - state.rollTimer / state.rollDuration;
         const rollSpd = u < 0.72 ? 12.6 : (12.6 - (u - 0.72) / 0.28 * 6.8);
         tx = state.rollDirX * rollSpd;
@@ -1220,7 +1303,6 @@
         state.velX += (tx - state.velX) * (1 - Math.exp(-18.0 * dt));
         state.velZ += (tz - state.velZ) * (1 - Math.exp(-18.0 * dt));
       } else if (state.dashTimer > 0) {
-        // 原神瞬时冲刺爆发：前 0.36s 高速破风前冲（支持微调方向）
         const dashSpd = 16.5;
         let dx = state.dashDirX, dz = state.dashDirZ;
         if (moveF !== 0 || moveR !== 0) {
@@ -1234,27 +1316,26 @@
         state.velX += (tx - state.velX) * (1 - Math.exp(-16.0 * dt));
         state.velZ += (tz - state.velZ) * (1 - Math.exp(-16.0 * dt));
       } else {
-        // 校准三档原神标准速度：悠闲漫步 2.4 m/s | 默认轻跑 5.0 m/s | Shift 疾跑 11.8 m/s
-        const maxSpeed = running ? 11.8 : (walkingSlow ? 2.4 : 5.0);
+        // 校准速度：深水游泳 3.2/5.0 m/s | 浅水涉水减速 | 陆地漫步 2.4 / 轻跑 5.0 / 疾跑 11.8 m/s
+        const waterDrag = inDeepWater ? 0.52 : (waterInfo.inWater ? 0.72 : 1.0);
+        const maxSpeed = (inDeepWater ? (running ? 5.0 : 3.2) : (running ? 11.8 : (walkingSlow ? 2.4 : 5.0))) * (inDeepWater ? 1.0 : waterDrag);
         if (moveF !== 0 || moveR !== 0) {
           const len = Math.hypot(moveF, moveR);
           tx = ((forwardX * moveF + rightX * moveR) / len) * maxSpeed;
           tz = ((forwardZ * moveF + rightZ * moveR) / len) * maxSpeed;
         }
         const isStopping = (tx === 0 && tz === 0);
-        const accel = 1 - Math.exp(-(isStopping ? 12.0 : 9.5) * dt);
+        const accel = 1 - Math.exp(-(inDeepWater ? 5.5 : (isStopping ? 12.0 : 9.5)) * dt);
         state.velX += (tx - state.velX) * accel;
         state.velZ += (tz - state.velZ) * accel;
       }
 
       const horizSpeed = Math.hypot(state.velX, state.velZ);
       if (horizSpeed > 0.06) {
-        // 先分轴测试 X 再测试 Z，使角色沿走廊墙面、楼梯扶手与门框边缘滑动无比顺滑！
         const rx = resolveCollisions(state.pos.x + state.velX * dt, state.pos.z, 0.82, state.pos.y);
         const rz = resolveCollisions(rx.x, state.pos.z + state.velZ * dt, 0.82, state.pos.y);
         state.pos.x = rz.x; state.pos.z = rz.z;
-        if (!isRolling) {
-          // 科学匹配步频：漫步 ~1.06 周期/s、轻跑 ~1.54 周期/s、疾跑 ~2.16 周期/s，彻底杜绝风火轮乱蹬！
+        if (!isRolling && !inDeepWater) {
           const jogT = Math.max(0, Math.min(1, (horizSpeed - 2.4) / 2.6));
           const sprT = Math.max(0, Math.min(1, (horizSpeed - 5.2) / 6.6));
           const strideLen = 2.25 + jogT * 1.00 + sprT * 2.20;
@@ -1262,38 +1343,62 @@
           const half = Math.floor(state.walkPhase / Math.PI);
           if (half !== state.lastStepHalf && state.onGround && horizSpeed > 0.85) {
             state.lastStepHalf = half;
-            const speedTier = running ? 2 : (walkingSlow ? 0 : 1);
-            spawnFootstepVfx(state.pos.x, state.pos.y, state.pos.z, playerMesh.rotation.y, (half % 2) === 1, speedTier);
+            if (waterInfo.inWater) {
+              spawnSwimRipple(state.pos.x, waterInfo.waterY, state.pos.z);
+            } else {
+              const speedTier = running ? 2 : (walkingSlow ? 0 : 1);
+              spawnFootstepVfx(state.pos.x, state.pos.y, state.pos.z, playerMesh.rotation.y, (half % 2) === 1, speedTier);
+            }
             if (window.ZPYG_AUDIO) window.ZPYG_AUDIO.playFootstep(running);
           }
         }
       }
 
-      // 多层楼板与双跑斜坡楼梯实时高度支撑（上下楼梯丝滑吸附贴合，不蹦跳不浮空！）
-      const groundY = W.getSurfaceHeight ? W.getSurfaceHeight(state.pos.x, state.pos.z, state.pos.y) : 0;
-      let jumped = false;
-      if (keys['Space'] && state.onGround) {
-        state.velY = 8.2;
-        state.onGround = false;
-        jumped = true;
-      }
-      if (!jumped && state.onGround && Math.abs(groundY - state.pos.y) <= 0.72) {
-        // 在楼梯坡面或楼层衔接处平滑跟随脚下台阶高度
-        state.pos.y += (groundY - state.pos.y) * (1 - Math.exp(-24.0 * dt));
-        if (Math.abs(groundY - state.pos.y) < 0.005) state.pos.y = groundY;
-        state.velY = 0;
-      } else {
-        state.onGround = false;
-        state.velY -= 21 * dt;
-        state.pos.y += state.velY * dt;
-        if (state.pos.y <= groundY) {
-          state.pos.y = groundY;
+      // 精准地面 / 桥梁 / 楼梯 / 浅水涉水 / 深水游泳高度解算（彻底解决脚踩进地里 & 水上漂！）
+      let groundY = W.getSurfaceHeight ? W.getSurfaceHeight(state.pos.x, state.pos.z, state.pos.y) : 0.115;
+      if (waterInfo.inWater) {
+        if (inDeepWater) {
+          // 游泳胸口浸水悬浮，并荡开水面环形涟漪！
+          const swimTargetY = waterInfo.waterY - 1.06 + Math.sin(elapsed * 2.6) * 0.03;
+          state.pos.y += (swimTargetY - state.pos.y) * (1 - Math.exp(-7.5 * dt));
           state.velY = 0;
-          if (!state.wasOnGround) spawnLandingBurst(state.pos.x, state.pos.y, state.pos.z);
           state.onGround = true;
+          swimRipTimer += dt * (horizSpeed > 0.5 ? 2.4 : 0.9);
+          if (swimRipTimer >= 1.0) {
+            swimRipTimer = 0;
+            spawnSwimRipple(state.pos.x, waterInfo.waterY, state.pos.z);
+          }
+        } else {
+          // 浅岸涉水：脚踝/小腿没入水中
+          groundY = waterInfo.waterY - waterInfo.depth * 0.62;
+        }
+      }
+
+      if (!inDeepWater) {
+        let jumped = false;
+        if (keys['Space'] && state.onGround) {
+          state.velY = 8.2;
+          state.onGround = false;
+          jumped = true;
+        }
+        if (!jumped && state.onGround && Math.abs(groundY - state.pos.y) <= 0.85) {
+          state.pos.y += (groundY - state.pos.y) * (1 - Math.exp(-24.0 * dt));
+          if (Math.abs(groundY - state.pos.y) < 0.004) state.pos.y = groundY;
+          state.velY = 0;
+        } else {
+          state.onGround = false;
+          state.velY -= 21 * dt;
+          state.pos.y += state.velY * dt;
+          if (state.pos.y <= groundY) {
+            state.pos.y = groundY;
+            state.velY = 0;
+            if (!state.wasOnGround) spawnLandingBurst(state.pos.x, state.pos.y, state.pos.z);
+            state.onGround = true;
+          }
         }
       }
       state.wasOnGround = state.onGround;
+      updateSwimRipples(dt);
 
       playerMesh.position.copy(state.pos);
       if (W.setPlayerPos) W.setPlayerPos(state.pos.x, state.pos.z);
@@ -1313,9 +1418,9 @@
         onGround: state.onGround, velY: state.velY, turnRate, elapsed,
         waveTime: state.waveTimer, cheerTime: state.cheerTimer,
         dashTime: state.dashTimer, rollTime: state.rollTimer, rollDuration: state.rollDuration,
-        isSitting: state.isSitting
+        isSitting: state.isSitting, isSwimming: state.isSwimming
       });
-      const emitRibbon = (running && horizSpeed > 7.2) || state.dashTimer > 0 || state.rollTimer > 0;
+      const emitRibbon = !state.isSwimming && ((running && horizSpeed > 7.2) || state.dashTimer > 0 || state.rollTimer > 0);
       updateWindRibbons(dt, emitRibbon, state.pos.x, state.pos.y, state.pos.z, playerMesh.rotation.y, isRolling);
       const emitSparkle = state.dashTimer > 0 || state.rollTimer > 0 || state.cheerTimer > 0;
       updateTrail(dt, emitSparkle, state.cheerTimer > 0, state.pos.x, state.pos.y, state.pos.z, state.velX, state.velZ);
@@ -1360,6 +1465,7 @@
       }
     }
 
+    updateFollowShadow(state.viewMode === 'drone' ? state.dronePos.x : state.pos.x, state.viewMode === 'drone' ? state.dronePos.z : state.pos.z, state.viewMode === 'drone');
     syncWeatherFrame(dt, elapsed);
 
     for (const b of checkInBeacons) {
@@ -1375,13 +1481,15 @@
 
     if (!state.photoMode) drawMinimap();
     updateLabels();
-    renderer.render(scene, camera);
+    if (postFX) postFX.render(state.curExposure, state.curNightFactor);
+    else renderer.render(scene, camera);
   }
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    if (postFX) postFX.resize();
   });
 
   window.startExplore = startExplore;

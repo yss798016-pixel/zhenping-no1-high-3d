@@ -15,21 +15,21 @@
       cdnUrl: 'https://cdn.jsdelivr.net/gh/madjin/vrm-samples@master/vroid/beta/Sakurada_Fumiriya.vrm',
       targetHeight: 1.74,
       label: '清风少年',
-      groundY: 0.04
+      groundY: 0.015
     },
     girlA: {
       url: './models/hero_girl_v2.vrm',
       cdnUrl: 'https://cdn.jsdelivr.net/gh/madjin/vrm-samples@master/vroid/beta/Sendagaya_Shino.vrm',
       targetHeight: 1.65,
       label: '明月学姐',
-      groundY: 0.04
+      groundY: 0.015
     },
     girlB: {
       url: './models/hero_vita.vrm',
       cdnUrl: 'https://cdn.jsdelivr.net/gh/madjin/vrm-samples@master/vroid/beta/Vita.vrm',
       targetHeight: 1.58,
       label: '星瞳少女',
-      groundY: 0.04
+      groundY: 0.015
     }
   };
 
@@ -360,6 +360,8 @@
         dashW: 0,
         airBlend: 0,
         sitBlend: 0,
+        swimBlend: 0,
+        swimPitch: 0,
         waveBlend: 0,
         cheerBlend: 0,
         landSquash: 0,
@@ -525,6 +527,7 @@
       rollTime = 0,
       rollDuration = 0.56,
       isSitting = false,
+      isSwimming = false,
       lookAtYaw = null
     } = params;
 
@@ -538,10 +541,11 @@
     const tgtJog  = clamp((horizSpeed - 2.9) / 2.0, 0, 1);
     const tgtRun  = isRunning ? clamp((horizSpeed - 6.4) / 4.2, 0, 1) : clamp((horizSpeed - 7.8) / 4.0, 0, 1);
     const tgtDash = (dashTime > 0 && rollTime <= 0) ? clamp(dashTime / 0.14, 0, 1) : 0;
-    const rawAir = (onGround || rollTime > 0) ? 0 : 1;
-    const rawSit = (isSitting && onGround && horizSpeed < 0.25 && rollTime <= 0) ? 1 : 0;
-    const rawWave = (waveTime > 0 && !isSitting && rollTime <= 0) ? clamp(Math.min(waveTime * 3.2, (2.2 - waveTime) * 4.5 + 0.35), 0, 1) : 0;
-    const rawCheer = (cheerTime > 0 && !isSitting && rollTime <= 0) ? clamp(Math.min(cheerTime * 3.2, (1.95 - cheerTime) * 4.5 + 0.35), 0, 1) : 0;
+    const rawAir = (onGround || rollTime > 0 || isSwimming) ? 0 : 1;
+    const rawSit = (isSitting && onGround && horizSpeed < 0.25 && rollTime <= 0 && !isSwimming) ? 1 : 0;
+    const rawSwim = (isSwimming && rollTime <= 0) ? 1 : 0;
+    const rawWave = (waveTime > 0 && !isSitting && rollTime <= 0 && !isSwimming) ? clamp(Math.min(waveTime * 3.2, (2.2 - waveTime) * 4.5 + 0.35), 0, 1) : 0;
+    const rawCheer = (cheerTime > 0 && !isSitting && rollTime <= 0 && !isSwimming) ? clamp(Math.min(cheerTime * 3.2, (1.95 - cheerTime) * 4.5 + 0.35), 0, 1) : 0;
 
     if (onGround && !S.wasOnGround) S.landSquash = 1.0;
     S.wasOnGround = onGround;
@@ -554,6 +558,7 @@
     S.dashW      += (tgtDash  - S.dashW)      * (1 - Math.exp(-18.0 * safeDt));
     S.airBlend   += (rawAir   - S.airBlend)   * (1 - Math.exp(-15.0 * safeDt));
     S.sitBlend   += (rawSit   - S.sitBlend)   * (1 - Math.exp(-9.0 * safeDt));
+    S.swimBlend  += (rawSwim  - S.swimBlend)  * (1 - Math.exp(-8.5 * safeDt));
     S.waveBlend  += (rawWave  - S.waveBlend)  * (1 - Math.exp(-12.0 * safeDt));
     S.cheerBlend += (rawCheer - S.cheerBlend) * (1 - Math.exp(-12.0 * safeDt));
     S.turnLean   += (clamp(turnRate * 0.085, -0.26, 0.26) - S.turnLean) * (1 - Math.exp(-10.0 * safeDt));
@@ -873,6 +878,42 @@
       chestRx  = lerp(chestRx,   0.06, ch);
     }
 
+    // 9B. 原神风真实下水游泳 & 踩水姿态（进湖/进河不再水上漂，胸口浸水蛙泳划臂 + 踩水浮沉！）
+    const tgtSwimPitch = S.swimBlend > 0.02 ? (S.swimBlend * clamp(horizSpeed / 2.2, 0.08, 1.0) * 0.86) : 0;
+    S.swimPitch += (tgtSwimPitch - S.swimPitch) * (1 - Math.exp(-7.5 * safeDt));
+    if (S.swimBlend > 0.01 || S.swimPitch > 0.005) {
+      const sw = S.swimBlend;
+      const moveSw = clamp(horizSpeed / 2.2, 0, 1);
+      const stroke = elapsed * (2.8 + moveSw * 2.4);
+      const armSweep = Math.sin(stroke);
+      const armLift  = Math.cos(stroke);
+      const kick = Math.sin(stroke * 2.0);
+      // 整个身体在水中前倾游动（头部自然抬出水面呼吸！）
+      rig.modelHolder.rotation.set(S.swimPitch, 0, 0);
+      rig.modelHolder.position.set(0, rig.baseHolderY + S.swimPitch * 0.36, -S.swimPitch * 0.42);
+
+      targetHipsYPos = lerp(targetHipsYPos, restHipsY + Math.sin(elapsed * 2.4) * 0.035, sw);
+      spineRx = lerp(spineRx, -0.08 * moveSw, sw);
+      chestRx = lerp(chestRx,  0.14 * moveSw, sw);
+      neckRx  = lerp(neckRx,   0.38 * moveSw, sw);
+      headRx  = lerp(headRx,   0.34 * moveSw, sw);
+      // 蛙泳划水双臂 vs 原地踩水双臂
+      lUpArmRx = lerp(lUpArmRx, lerp(0.32 + armSweep * 0.22, 0.95 + armSweep * 0.72, moveSw), sw);
+      rUpArmRx = lerp(rUpArmRx, lerp(0.32 - armSweep * 0.22, 0.95 + armSweep * 0.72, moveSw), sw);
+      lUpArmRz = lerp(lUpArmRz, lerp(0.75 + armLift * 0.24,  0.42 + (1 - armLift) * 0.45, moveSw), sw);
+      rUpArmRz = lerp(rUpArmRz, lerp(-0.75 - armLift * 0.24, -0.42 - (1 - armLift) * 0.45, moveSw), sw);
+      lLoArmRy = lerp(lLoArmRy, -0.68 - armSweep * 0.28, sw);
+      rLoArmRy = lerp(rLoArmRy,  0.68 + armSweep * 0.28, sw);
+      // 水下打腿 / 蛙泳蹬腿
+      lUpLegRx = lerp(lUpLegRx, -0.22 + kick * 0.38, sw);
+      rUpLegRx = lerp(rUpLegRx, -0.22 - kick * 0.38, sw);
+      lLoLegRx = lerp(lLoLegRx, -0.52 - Math.max(0, -kick) * 0.48, sw);
+      rLoLegRx = lerp(rLoLegRx, -0.52 - Math.max(0,  kick) * 0.48, sw);
+    } else if (!S.wasRolling) {
+      rig.modelHolder.rotation.set(0, 0, 0);
+      rig.modelHolder.position.set(0, rig.baseHolderY, 0);
+    }
+
     // 10. 将所有目标位置与角度丝滑写入骨骼
     const kPose = 1 - Math.exp(-18.0 * safeDt);
     if (B.hips) {
@@ -911,7 +952,8 @@
 
     // 11. 接触阴影缩放 + 眼神微表情 + SpringBone 动态风力
     if (rig.contactShadow) {
-      const h = Math.max(0, char.position.y);
+      rig.contactShadow.visible = S.swimBlend < 0.35;
+      const h = Math.max(0, char.position.y - 0.12);
       const sScale = Math.max(0.45, 1.0 - h * 0.22);
       rig.contactShadow.scale.set(sScale, 1, sScale);
       rig.contactShadow.material.opacity = Math.max(0.05, 0.24 - h * 0.08);

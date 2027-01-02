@@ -98,14 +98,67 @@
     // ---------------------------------------------------------------------
     const masonryPinkBundle = T.createMasonryWallBundle('#d3a697', '#9e786c', 48, 20);
     const masonryDormBundle = T.createMasonryWallBundle('#dab4a4', '#a8877a', 48, 20);
-    const masonryPinkMat = new THREE.MeshStandardMaterial({
-      map: masonryPinkBundle.map, normalMap: masonryPinkBundle.normalMap, normalScale: new THREE.Vector2(1.3, 1.3),
-      roughnessMap: masonryPinkBundle.roughnessMap, roughness: 1.0, metalness: 0.02
-    });
-    const masonryDormMat = new THREE.MeshStandardMaterial({
-      map: masonryDormBundle.map, normalMap: masonryDormBundle.normalMap, normalScale: new THREE.Vector2(1.2, 1.2),
-      roughnessMap: masonryDormBundle.roughnessMap, roughness: 1.0, metalness: 0.02
-    });
+
+    // 3A 级世界空间三平面防拉伸砖石着色器 + 墙根微湿风化层次（彻底消灭柱子/墙面贴图拉伸条纹！）
+    function attachTriplanarMasonry(mat, tileScale = 0.145) {
+      mat.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <common>',
+          `#include <common>
+           varying vec3 vTriWorldPos;
+           varying vec3 vTriWorldNorm;`
+        );
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vec4 _twp = modelMatrix * vec4(transformed, 1.0);
+           #ifdef USE_INSTANCING
+             _twp = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+           #endif
+           vTriWorldPos = _twp.xyz;
+           vTriWorldNorm = normalize(mat3(modelMatrix) * objectNormal);`
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <common>',
+          `#include <common>
+           varying vec3 vTriWorldPos;
+           varying vec3 vTriWorldNorm;`
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          `#ifdef USE_MAP
+             vec3 _an = abs(normalize(vTriWorldNorm));
+             vec2 _triUv = (_an.x > _an.z) ? vTriWorldPos.zy : vTriWorldPos.xy;
+             if (_an.y > 0.72) _triUv = vTriWorldPos.xz;
+             vec4 sampledDiffuseColor = texture2D(map, _triUv * ${tileScale.toFixed(4)});
+             // 建筑底部微湿沉稳渐变 + 细微世界空间色调起伏（告别塑料纯色重复感！）
+             float _baseDamp = mix(0.84, 1.0, smoothstep(0.0, 2.4, vTriWorldPos.y));
+             float _macroVar = 0.95 + 0.08 * sin(vTriWorldPos.x * 0.18 + vTriWorldPos.z * 0.14) * cos(vTriWorldPos.y * 0.25);
+             sampledDiffuseColor.rgb *= _baseDamp * _macroVar;
+             diffuseColor *= sampledDiffuseColor;
+           #endif`
+        );
+      };
+      return mat;
+    }
+
+    const masonryPinkMat = attachTriplanarMasonry(new THREE.MeshStandardMaterial({
+      map: masonryPinkBundle.map, normalMap: masonryPinkBundle.normalMap, normalScale: new THREE.Vector2(1.45, 1.45),
+      roughnessMap: masonryPinkBundle.roughnessMap, roughness: 0.96, metalness: 0.02
+    }), 0.145);
+    const masonryDormMat = attachTriplanarMasonry(new THREE.MeshStandardMaterial({
+      map: masonryDormBundle.map, normalMap: masonryDormBundle.normalMap, normalScale: new THREE.Vector2(1.40, 1.40),
+      roughnessMap: masonryDormBundle.roughnessMap, roughness: 0.96, metalness: 0.02
+    }), 0.145);
+    const plasterNormalMap = T.createPlasterNormalMap(6, 6);
+    const indoorWoodOakBundle = T.createWoodPBRBundle('#b67b44', '#7e4e24', 2, 2);
+    const indoorWoodWalnutBundle = T.createWoodPBRBundle('#633a1e', '#3d210f', 2, 2);
+    const indoorPointLights = [];
+    const interiorParallaxUniforms = {
+      uNightFactor: { value: 0.0 },
+      uSkyColor: { value: new THREE.Color(0x8ec5ed) },
+      uSunDir: { value: new THREE.Vector3(0.55, 0.72, 0.42).normalize() }
+    };
 
     const teachBundle = T.createFacadeBundle({ wallColor: '#d3a697', plinthColor: '#887870', bandColor: '#efe4dc', accentColor: '#9b6b5c', floors: 5, cols: 12, style: 'teach' });
     const northWingBundle = T.createFacadeBundle({ wallColor: '#d5a899', plinthColor: '#887870', bandColor: '#efe4dc', accentColor: '#a47566', floors: 5, cols: 10, style: 'northWing' });
@@ -506,7 +559,7 @@
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
       m.rotation.x = -Math.PI / 2; m.position.set(cx, y, cz); m.receiveShadow = true;
       scene.add(m); if (isGroundOverlay) groundPatches.push(m);
-      if (recordPaved) pavedRects.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 });
+      if (recordPaved) pavedRects.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, y });
       return m;
     }
 
@@ -1313,14 +1366,21 @@
         audBoxes.push({ minX: Math.min(x1, x2), maxX: Math.max(x1, x2), minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2), minY: y1, maxY: y2 });
       };
 
-      const marbleAudMat = new THREE.MeshStandardMaterial({ map: T.createMarbleFloorTexture(8, 5), roughness: 0.28, metalness: 0.06 });
-      const audWallMat = new THREE.MeshStandardMaterial({ color: 0xe8dfd2, roughness: 0.78 });
-      const acousticWoodMat = new THREE.MeshStandardMaterial({ color: 0x7a4c2d, roughness: 0.62 });
-      const redCarpetMat = new THREE.MeshStandardMaterial({ color: 0x9f1239, roughness: 0.88 });
-      const velvetRedMat = new THREE.MeshStandardMaterial({ color: 0x881337, roughness: 0.72 });
-      const stageWoodMat = new THREE.MeshStandardMaterial({ color: 0x9a6436, roughness: 0.44, metalness: 0.06 });
-      const audCeilingMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82 });
-      const warmSpotMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfde68a, emissiveIntensity: 1.65, roughness: 0.2 });
+      const marbleAudMat = new THREE.MeshStandardMaterial({ map: T.createMarbleFloorTexture(8, 5), roughness: 0.24, metalness: 0.10 });
+      const audWallMat = new THREE.MeshStandardMaterial({ color: 0xe6dcd0, normalMap: plasterNormalMap, normalScale: new THREE.Vector2(0.85, 0.85), roughness: 0.82 });
+      const acousticWoodMat = new THREE.MeshStandardMaterial({ map: indoorWoodWalnutBundle.map, normalMap: indoorWoodWalnutBundle.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.54 });
+      const redCarpetMat = new THREE.MeshStandardMaterial({ color: 0x9f1239, normalMap: plasterNormalMap, normalScale: new THREE.Vector2(1.3, 1.3), roughness: 0.92 });
+      const velvetRedMat = new THREE.MeshStandardMaterial({ color: 0x881337, normalMap: plasterNormalMap, normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.84 });
+      const stageWoodMat = new THREE.MeshStandardMaterial({ map: indoorWoodOakBundle.map, normalMap: indoorWoodOakBundle.normalMap, normalScale: new THREE.Vector2(1.15, 1.15), roughness: 0.36, metalness: 0.08 });
+      const audCeilingMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, normalMap: plasterNormalMap, roughness: 0.84 });
+      const warmSpotMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfde68a, emissiveIntensity: 1.95, roughness: 0.18 });
+      // 学术报告厅动态室内暖光点光源（仅当主角进入或靠近时自动点亮，兼顾电影光影与 60FPS！）
+      [[-4, 10.5, -5.5], [4, 10.5, -5.5], [0, 9.5, 5.5]].forEach(([lx, ly, lz]) => {
+        const pl = new THREE.PointLight(0xffebc2, 0.0, 38, 1.35);
+        pl.position.set(cx + hallCX + lx, ly, cz + lz);
+        scene.add(pl);
+        indoorPointLights.push({ light: pl, x: cx + hallCX, z: cz + 2.0, radius: 34, maxInt: 3.4 });
+      });
 
       // 礼堂局部容器（相对 hallCX 居中，简化全部坐标并 100% 藏在扇形屋面下方！）
       const hGrp = new THREE.Group();
@@ -1589,13 +1649,20 @@
         rotBoxes.push({ minX: Math.min(x1, x2), maxX: Math.max(x1, x2), minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2), minY: y1, maxY: y2 });
       };
 
-      const marbleLibMat = new THREE.MeshStandardMaterial({ map: T.createMarbleFloorTexture(6, 6), roughness: 0.26, metalness: 0.08 });
-      const oakWoodMat = new THREE.MeshStandardMaterial({ color: 0xb67b44, roughness: 0.48 });
-      const darkWalnutMat = new THREE.MeshStandardMaterial({ color: 0x5c361d, roughness: 0.56 });
+      const marbleLibMat = new THREE.MeshStandardMaterial({ map: T.createMarbleFloorTexture(6, 6), roughness: 0.22, metalness: 0.12 });
+      const oakWoodMat = new THREE.MeshStandardMaterial({ map: indoorWoodOakBundle.map, normalMap: indoorWoodOakBundle.normalMap, normalScale: new THREE.Vector2(1.15, 1.15), roughness: 0.42 });
+      const darkWalnutMat = new THREE.MeshStandardMaterial({ map: indoorWoodWalnutBundle.map, normalMap: indoorWoodWalnutBundle.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.48 });
       const shelfTex = T.createBookshelfTexture();
       const shelfFaceMat = new THREE.MeshStandardMaterial({ map: shelfTex, roughness: 0.65 });
-      const brassLampMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfde047, emissiveIntensity: 1.45, roughness: 0.22 });
-      const chairPadMat = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.72 });
+      const brassLampMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfde047, emissiveIntensity: 1.85, roughness: 0.20 });
+      const chairPadMat = new THREE.MeshStandardMaterial({ color: 0x1e40af, normalMap: plasterNormalMap, roughness: 0.76 });
+      // 图书阅览厅暖黄中庭主灯与阅读灯光源
+      [[0, 9.2, 0], [-2.5, 3.2, -1.5], [2.5, 3.2, 2.0]].forEach(([lx, ly, lz], i) => {
+        const pl = new THREE.PointLight(0xfff1d0, 0.0, 26, 1.35);
+        pl.position.set(rX + lx, ly, rZ + lz);
+        scene.add(pl);
+        indoorPointLights.push({ light: pl, x: rX, z: rZ, radius: 24, maxInt: i === 0 ? 3.2 : 1.6 });
+      });
 
       // 1F 大理石圆形地坪 + 中央书香蓝金罗盘徽章
       const floor1 = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.6, R + 0.9, f1Y, 40), marbleLibMat);
@@ -2843,13 +2910,20 @@
         cBoxes.push({ minX: Math.min(x1, x2), maxX: Math.max(x1, x2), minZ: Math.min(z1, z2), maxZ: Math.max(z1, z2), minY: y1, maxY: y2 });
       };
 
-      const cantFloorMat = new THREE.MeshStandardMaterial({ map: T.createMarbleFloorTexture(10, 7), roughness: 0.34 });
-      const tileWallMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.45 });
-      const tableMintMat = new THREE.MeshStandardMaterial({ color: 0xd1fae5, roughness: 0.38 });
-      const tableCreamMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.38 });
-      const counterTileMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.42 });
+      const cantFloorMat = new THREE.MeshStandardMaterial({ map: T.createMarbleFloorTexture(10, 7), roughness: 0.26, metalness: 0.08 });
+      const tileWallMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, normalMap: plasterNormalMap, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.42 });
+      const tableMintMat = new THREE.MeshStandardMaterial({ color: 0xd1fae5, roughness: 0.30, metalness: 0.06 });
+      const tableCreamMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.30, metalness: 0.06 });
+      const counterTileMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, normalMap: plasterNormalMap, roughness: 0.36 });
       const foodColors = [0xdc2626, 0x16a34a, 0xd97706, 0xeab308, 0x92400e, 0xf97316];
-      const ledPanelMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfffbeb, emissiveIntensity: 1.35, roughness: 0.25 });
+      const ledPanelMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfffbeb, emissiveIntensity: 1.85, roughness: 0.20 });
+      // 一食堂明亮柔和吸顶暖白光阵
+      [[-8, 4.1, -3], [8, 4.1, -3], [0, 4.1, 5]].forEach(([lx, ly, lz]) => {
+        const pl = new THREE.PointLight(0xfff7e6, 0.0, 30, 1.35);
+        pl.position.set(cX + lx, ly, cZ + lz);
+        scene.add(pl);
+        indoorPointLights.push({ light: pl, x: cX, z: cZ, radius: 28, maxInt: 2.6 });
+      });
 
       // 1F 地坪 + 吊顶 + 2F-5F 上部建筑主体（无缝衔接原白顶外立面 + 真 3D 凹窗！）
       const floorM = new THREE.Mesh(new THREE.BoxGeometry(cW, floorY, cD), cantFloorMat);
@@ -3023,24 +3097,122 @@
     registerLandmark('canteen', '生活服务与餐厅区', '生活区核心配套，白顶主体楼与周边公寓紧密衔接', 0.622, 0.754, 0, 21, true, 0.655, 0.708);
     registerLandmark('dorms', '东南学生公寓区', '6 层暖粉砖石学生公寓群，配分户隔断阳台与太阳能阵列', 0.735, 0.752, -0.5, 25, true, 0.785, 0.702);
 
-    // Flush ALL pooled TRUE 3D Recessed Windows (Interior Cavity + Sky-Reflecting Glass + 3D Frames & Mullions!)
+    // Flush ALL pooled TRUE 3D Recessed Windows WITH 3A Raymarched Interior-Mapping Parallax Room Shader!
+    // （《漫威蜘蛛侠》/《赛博朋克 2077》同款真 3D 视差室内窗户：路过窗前可见室内天花灯/百叶窗/教室景深随视角真实错动！）
     if (winBayPositions.length > 0) {
       const nW = winBayPositions.length;
-      const winInteriorMat = new THREE.MeshStandardMaterial({
-        color: 0x162230, roughness: 0.88, metalness: 0.05,
-        emissive: new THREE.Color(0x000000), emissiveIntensity: 0.72
-      });
-      windowEmissiveMats.push(winInteriorMat);
-      const winPaneMat = new THREE.MeshStandardMaterial({
-        color: 0x3b6e8c, roughness: 0.10, metalness: 0.78,
-        transparent: true, opacity: 0.68, envMapIntensity: 1.65
-      });
-      const winAlumMat = new THREE.MeshStandardMaterial({ color: 0x263342, roughness: 0.36, metalness: 0.72 });
+      const parallaxWinMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uNightFactor: interiorParallaxUniforms.uNightFactor,
+          uSkyColor: interiorParallaxUniforms.uSkyColor,
+          uSunDir: interiorParallaxUniforms.uSunDir
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vWorldPos;
+          varying vec3 vWorldNorm;
+          varying vec3 vLocalView;
+          varying float vRoomSeed;
+          void main() {
+            vUv = uv;
+            mat4 mWorld = modelMatrix;
+            #ifdef USE_INSTANCING
+              mWorld = modelMatrix * instanceMatrix;
+              vRoomSeed = fract(sin(dot(instanceMatrix[3].xyz, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+            #else
+              vRoomSeed = 0.5;
+            #endif
+            vec4 wp = mWorld * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            vec3 nAxis = normalize((mWorld * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
+            vec3 tAxis = normalize((mWorld * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+            vec3 bAxis = normalize((mWorld * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+            vWorldNorm = nAxis;
+            vec3 viewW = normalize(wp.xyz - cameraPosition);
+            vLocalView = vec3(dot(viewW, tAxis), dot(viewW, bAxis), dot(viewW, nAxis));
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uNightFactor;
+          uniform vec3 uSkyColor;
+          uniform vec3 uSunDir;
+          varying vec2 vUv;
+          varying vec3 vWorldPos;
+          varying vec3 vWorldNorm;
+          varying vec3 vLocalView;
+          varying float vRoomSeed;
 
-      const cavInst  = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 0.06), winInteriorMat, nW);
-      const glsInst  = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 0.04), winPaneMat, nW);
-      const hBarInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.09, 0.22), winAlumMat, nW * 3);
-      const vBarInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 1, 0.22), winAlumMat, nW * 3);
+          void main() {
+            // 1. Ray-Box 真实 3D 视差室内投影（房间坐标 [-1, 1] x [-1, 1] x [-1.6, 0]）
+            vec3 ro = vec3(vUv * 2.0 - 1.0, 0.0);
+            vec3 rd = normalize(vec3(vLocalView.x, vLocalView.y, min(-0.18, vLocalView.z)));
+            float tx = (rd.x > 0.0 ? (1.0 - ro.x) : (-1.0 - ro.x)) / (abs(rd.x) + 0.0001);
+            float ty = (rd.y > 0.0 ? (1.0 - ro.y) : (-1.0 - ro.y)) / (abs(rd.y) + 0.0001);
+            float tz = -1.65 / rd.z;
+            float tMin = min(min(tx, ty), tz);
+            vec3 hit = ro + rd * tMin;
+
+            // 房间亮灯概率与暖冷色调变化（每间教室/宿舍各有不同生活细节！）
+            float isLit = step(0.28, fract(vRoomSeed * 7.31));
+            float roomLight = mix(0.32 + 0.25 * isLit, 0.14 + 1.05 * isLit, uNightFactor);
+            vec3 wallTint = mix(vec3(0.76, 0.78, 0.80), vec3(0.88, 0.80, 0.68), fract(vRoomSeed * 3.7));
+            vec3 roomCol = wallTint * 0.42;
+
+            if (tMin == ty && rd.y > 0.0) {
+              // 室内天花板 + 两条真实纵深感日光灯管！
+              float lampStrip = smoothstep(0.28, 0.12, abs(hit.x - 0.35)) + smoothstep(0.28, 0.12, abs(hit.x + 0.35));
+              float lampZ = smoothstep(-0.2, -0.45, hit.z) * smoothstep(-1.45, -1.15, hit.z);
+              vec3 ceilCol = vec3(0.58, 0.62, 0.66) * (0.45 + 0.45 * roomLight);
+              vec3 tubeCol = mix(vec3(0.88, 0.96, 1.0), vec3(1.0, 0.88, 0.62), uNightFactor) * (1.25 * roomLight);
+              roomCol = mix(ceilCol, tubeCol, clamp(lampStrip * lampZ, 0.0, 1.0));
+            } else if (tMin == ty && rd.y <= 0.0) {
+              // 室内地面 + 暗色课桌轮廓
+              float deskBand = smoothstep(0.1, 0.3, sin(hit.z * 9.0) * sin(hit.x * 5.0));
+              roomCol = mix(vec3(0.30, 0.32, 0.35), vec3(0.45, 0.34, 0.24), deskBand) * (0.42 + 0.52 * roomLight);
+            } else if (tMin == tz) {
+              // 后墙（带黑板/书柜/窗帘纵深层次）
+              float board = step(-0.55, hit.x) * step(hit.x, 0.55) * step(-0.15, hit.y) * step(hit.y, 0.58);
+              vec3 backWall = wallTint * (0.46 + 0.62 * roomLight);
+              vec3 boardCol = vec3(0.12, 0.24, 0.18) * (0.55 + 0.55 * roomLight);
+              roomCol = mix(backWall, boardCol, board * step(0.4, vRoomSeed));
+            } else {
+              // 左右侧墙（纵深渐暗 AO）
+              float depthAO = clamp(1.0 + hit.z * 0.36, 0.35, 1.0);
+              roomCol = wallTint * 0.40 * depthAO * (0.48 + 0.58 * roomLight);
+            }
+
+            // 上部浅色百叶窗/拉帘（随机拉下不同高度，打破千篇一律！）
+            float blindH = 0.64 + 0.26 * fract(vRoomSeed * 11.3);
+            if (vUv.y > blindH) {
+              float slats = 0.84 + 0.16 * sin(vUv.y * 120.0);
+              roomCol = mix(roomCol, vec3(0.76, 0.80, 0.84) * slats * (0.55 + 0.45 * (1.0 - uNightFactor)), 0.78);
+            }
+
+            // 2. 物理 Schlick 菲涅尔玻璃反射（天空渐变 + 太阳高光反射）
+            vec3 V = normalize(cameraPosition - vWorldPos);
+            vec3 N = normalize(vWorldNorm);
+            float ndv = clamp(dot(N, V), 0.0, 1.0);
+            float fresnel = 0.08 + 0.68 * pow(1.0 - ndv, 3.6);
+            vec3 R = reflect(-V, N);
+            float skyT = clamp(R.y * 0.65 + 0.45, 0.0, 1.0);
+            vec3 envRefl = mix(uSkyColor * 0.58, uSkyColor * 1.18 + vec3(0.12), skyT);
+            float sunSpec = pow(clamp(dot(R, normalize(uSunDir)), 0.0, 1.0), 42.0) * (1.0 - uNightFactor) * 1.35;
+            envRefl += vec3(1.0, 0.96, 0.86) * sunSpec;
+
+            // 玻璃四周微暗框边投影 AO
+            float edgeAO = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x)
+                         * smoothstep(0.0, 0.08, vUv.y) * smoothstep(1.0, 0.92, vUv.y);
+            vec3 finalCol = mix(roomCol * (0.65 + 0.35 * edgeAO), envRefl, fresnel * (1.0 - uNightFactor * 0.45));
+            gl_FragColor = vec4(finalCol, 1.0);
+          }
+        `
+      });
+
+      const winAlumMat = new THREE.MeshStandardMaterial({ color: 0x24303e, roughness: 0.34, metalness: 0.76 });
+      const glsInst  = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), parallaxWinMat, nW);
+      const hBarInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.09, 0.24), winAlumMat, nW * 3);
+      const vBarInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 1, 0.24), winAlumMat, nW * 3);
       hBarInst.castShadow = true;
       vBarInst.castShadow = true;
 
@@ -3049,38 +3221,32 @@
         const nx = Math.sin(p.rotY), nz = Math.cos(p.rotY);
         const rx = Math.cos(p.rotY), rz = -Math.sin(p.rotY);
 
-        // 1. 室内深邃暗腔背板（夜间自动亮起暖灯！）
+        // 1. 3A 视差真室内反射玻璃面
         dummy.rotation.set(0, p.rotY, 0);
-        dummy.position.set(p.x + nx * 0.02, p.y, p.z + nz * 0.02);
+        dummy.position.set(p.x + nx * 0.05, p.y, p.z + nz * 0.05);
         dummy.scale.set(p.w - 0.10, p.h - 0.10, 1);
-        dummy.updateMatrix();
-        cavInst.setMatrixAt(i, dummy.matrix);
-
-        // 2. 反光建筑玻璃面
-        dummy.position.set(p.x + nx * 0.08, p.y, p.z + nz * 0.08);
-        dummy.scale.set(p.w - 0.12, p.h - 0.12, 1);
         dummy.updateMatrix();
         glsInst.setMatrixAt(i, dummy.matrix);
 
-        // 3. 3 条突出 3D 水平窗框与横棂（顶框、底框、上气窗横挺）
+        // 2. 3 条突出 3D 水平窗框与横棂（顶框、底框、上气窗横挺）
         const yOffs = [p.h * 0.5 - 0.04, -p.h * 0.5 + 0.04, p.h * 0.18];
         for (let k = 0; k < 3; k++) {
-          dummy.position.set(p.x + nx * 0.12, p.y + yOffs[k], p.z + nz * 0.12);
+          dummy.position.set(p.x + nx * 0.13, p.y + yOffs[k], p.z + nz * 0.13);
           dummy.scale.set(p.w, 1, 1);
           dummy.updateMatrix();
           hBarInst.setMatrixAt(i * 3 + k, dummy.matrix);
         }
 
-        // 4. 3 条突出 3D 竖向窗框与中挺（左边框、中间竖挺、右边框）
+        // 3. 3 条突出 3D 竖向窗框与中挺（左边框、中间竖挺、右边框）
         const xOffs = [-p.w * 0.5 + 0.04, 0, p.w * 0.5 - 0.04];
         for (let k = 0; k < 3; k++) {
-          dummy.position.set(p.x + rx * xOffs[k] + nx * 0.12, p.y, p.z + rz * xOffs[k] + nz * 0.12);
+          dummy.position.set(p.x + rx * xOffs[k] + nx * 0.13, p.y, p.z + rz * xOffs[k] + nz * 0.13);
           dummy.scale.set(1, p.h, 1);
           dummy.updateMatrix();
           vBarInst.setMatrixAt(i * 3 + k, dummy.matrix);
         }
       }
-      scene.add(cavInst, glsInst, hBarInst, vBarInst);
+      scene.add(glsInst, hBarInst, vBarInst);
     }
 
     // Flush ALL pooled 3D Sunshades, Window Sills & AC Units via 3 ultra-fast InstancedMeshes!
@@ -3447,6 +3613,95 @@
     // ---------------------------------------------------------------------
     const canalSamples = [];
     for (let i = 0; i <= 48; i++) canalSamples.push(canalCurve.getPoint(i / 48));
+
+    // ===== 精准桥梁/石台承托面与全水域（新月湖/景观河/赵河）游泳物理检测 =====
+    const bridgeSpecs = [
+      { cx: uvToX(0.258), cz: uvToZ(0.440), rotY: 0.28, halfL: 18.2, halfW: 2.45, deckY: 1.31, rampLen: 3.4 }
+    ];
+    [0.28, 0.68].forEach((t) => {
+      const p = canalCurve.getPoint(t), tan = canalCurve.getTangent(t);
+      bridgeSpecs.push({
+        cx: p.x, cz: p.z, rotY: Math.atan2(tan.x, tan.z) + Math.PI / 2,
+        halfL: 4.15, halfW: 7.0, deckY: 1.38, rampLen: 2.6, alongZ: true
+      });
+    });
+    const riverSamples = [];
+    for (let i = 0; i <= 60; i++) riverSamples.push(riverCurve.getPoint(i / 60));
+
+    function getBridgeHeight(wx, wz) {
+      let best = -1;
+      for (let i = 0; i < bridgeSpecs.length; i++) {
+        const b = bridgeSpecs[i];
+        const dx = wx - b.cx, dz = wz - b.cz;
+        const c = Math.cos(-b.rotY), s = Math.sin(-b.rotY);
+        const lx = dx * c + dz * s;
+        const lz = -dx * s + dz * c;
+        const mainAxis = b.alongZ ? Math.abs(lz) : Math.abs(lx);
+        const crossAxis = b.alongZ ? Math.abs(lx) : Math.abs(lz);
+        const mainHalf = b.alongZ ? b.halfW : b.halfL;
+        const crossHalf = b.alongZ ? b.halfL : b.halfW;
+        if (crossAxis <= crossHalf && mainAxis <= mainHalf + b.rampLen) {
+          let h = b.deckY;
+          if (mainAxis > mainHalf) {
+            const frac = 1.0 - (mainAxis - mainHalf) / b.rampLen;
+            h = 0.14 + Math.max(0, Math.min(1, frac)) * (b.deckY - 0.14);
+          }
+          if (h > best) best = h;
+        }
+      }
+      const dStage = Math.hypot(wx - stageX, wz - stageZ);
+      if (dStage < 8.4) best = Math.max(best, 0.59);
+      else if (dStage < 11.4) best = Math.max(best, 0.40);
+      if (Math.hypot(wx - fpX, wz - fpZ) < 5.8) best = Math.max(best, 0.40);
+      if (Math.abs(wz - uvToZ(0.069)) < vLen(0.032) && Math.abs(wx - uvToX(-0.14)) < 42) best = Math.max(best, 0.61);
+      if (Math.abs(wz - uvToZ(0.933)) < vLen(0.028) && Math.abs(wx - uvToX(-0.12)) < 42) best = Math.max(best, 0.61);
+      return best;
+    }
+
+    function getOutdoorGroundHeight(wx, wz) {
+      const bH = getBridgeHeight(wx, wz);
+      if (bH >= 0) return bH;
+      let bestY = 0.0;
+      if (Math.hypot(wx - gardenX, wz - gardenZ) < 36.2) bestY = Math.max(bestY, 0.15);
+      for (let i = 0; i < pavedRects.length; i++) {
+        const pr = pavedRects[i];
+        if (wx >= pr.minX && wx <= pr.maxX && wz >= pr.minZ && wz <= pr.maxZ) {
+          const py = (typeof pr.y === 'number') ? pr.y : 0.115;
+          if (py > bestY) bestY = py;
+        }
+      }
+      return bestY;
+    }
+
+    function getWaterInfo(wx, wz) {
+      if (getBridgeHeight(wx, wz) >= 0) return { inWater: false, waterY: 0.24, depth: 0, onBridge: true };
+      const dx = wx - lakeCX, dz = -(wz - lakeCZ);
+      const r = Math.hypot(dx, dz);
+      if (r >= 62.2 && r <= 91.8) {
+        let ang = Math.atan2(dz, dx);
+        if (ang < 0) ang += Math.PI * 2;
+        if (ang >= 0.618 * Math.PI && ang <= 1.475 * Math.PI) {
+          const edgeDist = Math.min(r - 62.2, 91.8 - r);
+          const depth = Math.min(1.65, 0.45 + edgeDist * 0.28);
+          return { inWater: true, waterY: 0.24, depth, onBridge: false };
+        }
+      }
+      for (let i = 0; i < canalSamples.length; i++) {
+        const d = Math.hypot(wx - canalSamples[i].x, wz - canalSamples[i].z);
+        if (d < 4.55) {
+          const depth = Math.min(1.35, 0.48 + (4.55 - d) * 0.35);
+          return { inWater: true, waterY: 0.24, depth, onBridge: false };
+        }
+      }
+      for (let i = 0; i < riverSamples.length; i++) {
+        const d = Math.hypot(wx - riverSamples[i].x, wz - riverSamples[i].z);
+        if (d < 28.5) {
+          const depth = Math.min(1.85, 0.55 + (28.5 - d) * 0.25);
+          return { inWater: true, waterY: 0.24, depth, onBridge: false };
+        }
+      }
+      return { inWater: false, waterY: 0.24, depth: 0, onBridge: false };
+    }
 
     function isInWater(x, z, margin = 2.6) {
       // Crescent Lake exact rotated polar bounds (shape rotated -PI/2 around X => z_world = lakeCZ - y_shape)
@@ -4323,6 +4578,18 @@
 
     function setPlayerPos(x, z) {
       playerPosRef.x = x; playerPosRef.z = z;
+      // 动态开启主角所在或临近室内的暖光点光源（离远自动归 0，兼顾电影光影与 60FPS！）
+      for (let i = 0; i < indoorPointLights.length; i++) {
+        const item = indoorPointLights[i];
+        const d = Math.hypot(x - item.x, z - item.z);
+        item.light.intensity = (d < item.radius) ? item.maxInt * (1.0 - (d / item.radius) * 0.35) : 0.0;
+      }
+    }
+
+    function syncBuildingShaders(nightF, skyCol, sunDir) {
+      interiorParallaxUniforms.uNightFactor.value = nightF || 0;
+      if (skyCol) interiorParallaxUniforms.uSkyColor.value.copy(skyCol);
+      if (sunDir) interiorParallaxUniforms.uSunDir.value.copy(sunDir);
     }
 
     return {
@@ -4331,11 +4598,11 @@
       windowEmissiveMats, lampGlowSprites, stadiumSpotLights, nightLampLights,
       bulbMat, skyUniforms, waterUniforms, waterUniformsList, cloudMat, updatables,
       checkInBeacons, beaconGroup, setAmbientVisualMode, updateClockHands,
-      setCorridorLightIntensity, setPlayerPos,
+      setCorridorLightIntensity, setPlayerPos, syncBuildingShaders, getWaterInfo,
       setSnowEnabled, updateSnow, getSnowFactor: () => snowFactor,
       setWeatherMode, updateWeather, getWeatherState, foliageCtrl,
       getSurfaceHeight: (x, z, curY) => {
-        let best = 0;
+        let best = getOutdoorGroundHeight(x, z);
         for (let i = 0; i < indoorPhysicsList.length; i++) {
           const h = indoorPhysicsList[i].getSurfaceHeight(x, z, curY);
           if (h > best) best = h;

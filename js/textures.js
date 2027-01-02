@@ -3292,6 +3292,61 @@
     return tex;
   }
 
+  // 3A 级室内实木 PBR 套装（清晰木纹漫反射 + 凹凸法线 + 粗糙度变化）
+  function createWoodPBRBundle(baseHex = '#9b673c', grainHex = '#6e4321', repX = 2, repY = 2) {
+    const s = 512;
+    const rng = makeRng(49211);
+    const cvs = document.createElement('canvas'); cvs.width = s; cvs.height = s;
+    const ctx = cvs.getContext('2d');
+    const hcvs = document.createElement('canvas'); hcvs.width = s; hcvs.height = s;
+    const hctx = hcvs.getContext('2d');
+
+    ctx.fillStyle = baseHex; ctx.fillRect(0, 0, s, s);
+    hctx.fillStyle = '#808080'; hctx.fillRect(0, 0, s, s);
+
+    // 细腻木纤维年轮与木板拼接缝
+    for (let i = 0; i < 180; i++) {
+      const y = rng() * s;
+      ctx.strokeStyle = i % 3 === 0 ? grainHex : 'rgba(255,235,205,0.16)';
+      ctx.globalAlpha = 0.22 + rng() * 0.32;
+      ctx.lineWidth = 1.5 + rng() * 4.5;
+      hctx.strokeStyle = i % 3 === 0 ? '#5a5a5a' : '#a8a8a8';
+      hctx.lineWidth = ctx.lineWidth;
+      ctx.beginPath(); hctx.beginPath();
+      ctx.moveTo(0, y); hctx.moveTo(0, y);
+      const bend = (rng() - 0.5) * 26;
+      ctx.bezierCurveTo(s * 0.33, y + bend, s * 0.66, y - bend, s, y);
+      hctx.bezierCurveTo(s * 0.33, y + bend, s * 0.66, y - bend, s, y);
+      ctx.stroke(); hctx.stroke();
+    }
+    ctx.globalAlpha = 1.0;
+    for (let p = 1; p < 4; p++) {
+      const py = p * (s / 4);
+      ctx.fillStyle = 'rgba(35,18,8,0.42)'; ctx.fillRect(0, py - 1, s, 2.5);
+      hctx.fillStyle = '#202020'; hctx.fillRect(0, py - 1, s, 3);
+    }
+    addNoise(ctx, s, s, 6000, 0.035, 1, rng);
+    return {
+      map: setupTex(cvs, repX, repY, true),
+      normalMap: setupTex(heightToNormalCanvas(hcvs, 2.2), repX, repY, false)
+    };
+  }
+
+  // 3A 级室内灰泥/声学墙面微肌理法线贴图（消除平滑塑料大白墙感！）
+  function createPlasterNormalMap(repX = 4, repY = 4) {
+    const s = 256;
+    const rng = makeRng(61723);
+    const hcvs = document.createElement('canvas'); hcvs.width = s; hcvs.height = s;
+    const hctx = hcvs.getContext('2d');
+    hctx.fillStyle = '#808080'; hctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 4200; i++) {
+      const v = 108 + Math.floor(rng() * 44);
+      hctx.fillStyle = `rgb(${v},${v},${v})`;
+      hctx.fillRect(rng() * s, rng() * s, 2 + rng() * 3, 2 + rng() * 3);
+    }
+    return setupTex(heightToNormalCanvas(hcvs, 1.4), repX, repY, false);
+  }
+
   window.ZPYG_TEX = {
     setMaxAnisotropy,
     createMasonryWallBundle,
@@ -3364,6 +3419,8 @@
     createCanteenMenuBoardTexture,
     createAuditoriumScreenTexture,
     createMarbleFloorTexture,
+    createWoodPBRBundle,
+    createPlasterNormalMap,
     createSignTexture
   };
 })();
