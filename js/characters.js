@@ -8,8 +8,16 @@
 (function () {
   'use strict';
 
-  // 三位全新 CC0 高精度二次元学院主角（保留原画师级洁净校服贴图与 13~18 组发丝/衣摆物理链！）
+  // 四位高精度二次元主角：全新「青霄仙子·东方风成女体 (170cm)」+ 三位学院主角（保留 13~18 组发丝/衣摆物理链！）
   const MODEL_CONFIGS = {
+    orientalLady: {
+      url: './models/hero_girl_v2.vrm',
+      cdnUrl: 'https://cdn.jsdelivr.net/gh/madjin/vrm-samples@master/vroid/beta/Sendagaya_Shino.vrm',
+      targetHeight: 1.70,
+      label: '青霄仙子',
+      groundY: 0.015,
+      isOrientalLady: true
+    },
     boy: {
       url: './models/hero_boy_v2.vrm',
       cdnUrl: 'https://cdn.jsdelivr.net/gh/madjin/vrm-samples@master/vroid/beta/Sakurada_Fumiriya.vrm',
@@ -33,7 +41,7 @@
     }
   };
 
-  const HERO_KEYS = ['boy', 'girlA', 'girlB'];
+  const HERO_KEYS = ['orientalLady', 'boy', 'girlA', 'girlB'];
 
   const BONE_NAMES = [
     'hips', 'spine', 'chest', 'upperChest', 'neck', 'head',
@@ -207,6 +215,10 @@
       });
     }
 
+    if (cfg.isOrientalLady) {
+      applyOrientalLadyTextures(vrm);
+    }
+
     vrm.scene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(vrm.scene);
     const rawHeight = Math.max(0.5, box.max.y - box.min.y);
@@ -228,6 +240,363 @@
       key, vrm, scale, minY, groundY: cfg.groundY,
       restHipsY, rawRestHipsY, rawBoneNameMap, heroClaimed: false
     };
+  }
+
+  // 为「青霄仙子·东方风成女体」动态替换三渲二东方青白鎏金 UV 贴图（同时更新 MToon 亮部与阴影贴图！）
+  function applyOrientalLadyTextures(vrm) {
+    const texLoader = new THREE.TextureLoader();
+    const loadTex = (path) => {
+      const t = texLoader.load(path);
+      t.flipY = false;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      return t;
+    };
+    const texMap = {
+      EyeIris_00_EYE:   loadTex('./textures/oriental_iris.png?v=37'),
+      Tops_01_CLOTH:    loadTex('./textures/oriental_tops.png?v=37'),
+      Bottoms_01_CLOTH: loadTex('./textures/oriental_bottoms.png?v=37'),
+      Body_00_SKIN:     loadTex('./textures/oriental_body.png?v=37'),
+      Shoes_01_CLOTH:   loadTex('./textures/oriental_shoes.png?v=37')
+    };
+
+    vrm.scene.traverse((obj) => {
+      if (!obj.isMesh && !obj.isSkinnedMesh) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      mats.forEach((m) => {
+        if (!m || !m.name) return;
+        // 隐藏校服蓝领结，留出洁净胸口区域精准安放 3D 胸口风元素徽章！
+        if (m.name.includes('AccessoryNeck')) {
+          m.transparent = true;
+          m.opacity = 0;
+          m.visible = false;
+          m.depthWrite = false;
+          return;
+        }
+        // 长发微调为墨青黑高光质感，与东方仙侠青白金服饰浑然一体
+        if (m.name.includes('HairBack') || m.name.includes('Hair_00_HAIR_01')) {
+          if (m.color) m.color.setHex(0x16262e);
+          if (m.shadeColorFactor) m.shadeColorFactor.setHex(0x0b161d);
+        }
+        for (const key in texMap) {
+          if (m.name.includes(key)) {
+            m.map = texMap[key];
+            if ('shadeMultiplyTexture' in m && m.shadeMultiplyTexture) {
+              m.shadeMultiplyTexture = texMap[key];
+            }
+            if (key === 'Tops_01_CLOTH' || key === 'Bottoms_01_CLOTH' || key === 'Shoes_01_CLOTH') {
+              if (m.shadeColorFactor) m.shadeColorFactor.setHex(0xb8d4d2);
+            }
+            m.needsUpdate = true;
+            break;
+          }
+        }
+      });
+    });
+  }
+
+  // 构建「青霄仙子·东方风成女体」全套立体 3D 仙侠服饰与配饰（独立拆件、实体厚度、动态物理飘动！）
+  function buildOrientalLadyOutfitAndAccessories(vrm) {
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xe6be68, metalness: 0.86, roughness: 0.22, envMapIntensity: 1.55
+    });
+    const jadeMat = new THREE.MeshStandardMaterial({
+      color: 0x2dd4bf, emissive: 0x14b8a6, emissiveIntensity: 1.55,
+      metalness: 0.15, roughness: 0.14
+    });
+    const jadeDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x144a4e, roughness: 0.52, metalness: 0.16, side: THREE.DoubleSide
+    });
+    const jadeMidMat = new THREE.MeshStandardMaterial({
+      color: 0x267674, roughness: 0.48, metalness: 0.14, side: THREE.DoubleSide
+    });
+    const ivorySilkMat = new THREE.MeshStandardMaterial({
+      color: 0xf7f4ec, roughness: 0.58, metalness: 0.04, side: THREE.DoubleSide
+    });
+    const ribbonSilkMat = new THREE.MeshStandardMaterial({
+      color: 0x99f6e4, emissive: 0x2dd4bf, emissiveIntensity: 0.22,
+      roughness: 0.28, metalness: 0.08, transparent: true, opacity: 0.58,
+      depthWrite: false, side: THREE.DoubleSide
+    });
+
+    const animHandles = { swallowtails: [], ribbons: [], tassel: null, visionGem: null };
+
+    // 1. 7头身成女体头身比精修（轻微收小头部至 0.915，立显高挑优雅 170cm 成女气场！）
+    const rawHead = vrm.humanoid.getRawBoneNode('head');
+    if (rawHead) rawHead.scale.setScalar(0.915);
+
+    // 2. 【胸口核心风元素徽章 · 神之眼式立体宝石镶嵌结构】（挂载于 upperChest 正中锁骨下方）
+    const rawUpperChest = vrm.humanoid.getRawBoneNode('upperChest') || vrm.humanoid.getRawBoneNode('chest');
+    if (rawUpperChest) {
+      const emblem = new THREE.Group();
+      emblem.name = 'Accessories_ChestElementalEmblem';
+      emblem.position.set(0, 0.052, -0.097);
+      emblem.rotation.x = -0.16;
+
+      // 八角鎏金莲台底座（保留清晰体块厚度）
+      const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.041, 0.012, 8), goldMat);
+      bezel.rotation.x = Math.PI / 2;
+      bezel.rotation.y = Math.PI / 8;
+      // 内嵌黛青玉圈
+      const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.027, 0.0045, 8, 16), jadeDarkMat);
+      innerRing.position.z = -0.004;
+      // 四向鎏金云纹莲瓣扣爪
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        const prong = new THREE.Mesh(new THREE.ConeGeometry(0.009, 0.022, 4), goldMat);
+        prong.position.set(Math.sin(a) * 0.038, Math.cos(a) * 0.038, -0.003);
+        prong.rotation.z = -a;
+        emblem.add(prong);
+      }
+      // 菱面发光青翠风核宝石
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.023, 1), jadeMat);
+      gem.scale.set(1.0, 1.12, 0.48);
+      gem.position.z = -0.007;
+      // 宝石中心鎏金风纹浮雕
+      const crest = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0022, 6, 12), goldMat);
+      crest.position.z = -0.016;
+      const topBead = new THREE.Mesh(new THREE.OctahedronGeometry(0.007, 0), goldMat);
+      topBead.position.set(0, 0.048, -0.004);
+      emblem.add(bezel, innerRing, gem, crest, topBead);
+      rawUpperChest.add(emblem);
+      animHandles.visionGem = gem;
+
+      // 3. 【飞天薄纱披帛飘带】（扁平真丝带截面 + 优雅贴肩 S 型弧线，轻盈通透绝不显粗硬！）
+      const buildFlatRibbonGeo = (curvePts, widthStart, widthEnd, segs) => {
+        const curve = new THREE.CatmullRomCurve3(curvePts);
+        const pos = [], nrm = [], uv = [], idx = [];
+        const pts = curve.getPoints(segs);
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const p = pts[i];
+          const tang = curve.getTangent(t).normalize();
+          // 丝带展宽方向保持轻柔斜展，呈现仙侠薄纱自然翻折感
+          const sideVec = new THREE.Vector3(0, 0, 1).cross(tang);
+          if (sideVec.lengthSq() < 0.01) sideVec.set(1, 0, 0);
+          sideVec.normalize();
+          const halfW = lerp(widthStart, widthEnd, t) * 0.5;
+          const pL = p.clone().addScaledVector(sideVec, -halfW);
+          const pR = p.clone().addScaledVector(sideVec,  halfW);
+          const n = tang.clone().cross(sideVec).normalize();
+          pos.push(pL.x, pL.y, pL.z, pR.x, pR.y, pR.z);
+          nrm.push(n.x, n.y, n.z, n.x, n.y, n.z);
+          uv.push(0, t, 1, t);
+          if (i < segs) {
+            const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+            idx.push(a, c, b, b, c, d);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        geo.setIndex(idx);
+        return geo;
+      };
+
+      [-1, 1].forEach((side) => {
+        const ribRoot = new THREE.Group();
+        ribRoot.name = side < 0 ? 'Accessories_Ribbon_L' : 'Accessories_Ribbon_R';
+        ribRoot.position.set(side * 0.075, 0.055, 0.068);
+        // 贴合肩背与手肘的纤巧扁平薄纱披帛拱弧（告别粗管感！）
+        const archPts = [
+          new THREE.Vector3(0, -0.01, 0.01),
+          new THREE.Vector3(side * 0.085, 0.058, 0.005),
+          new THREE.Vector3(side * 0.148, 0.018, -0.032),
+          new THREE.Vector3(side * 0.168, -0.095, -0.005)
+        ];
+        const archMesh = new THREE.Mesh(buildFlatRibbonGeo(archPts, 0.024, 0.040, 18), ribbonSilkMat);
+        ribRoot.add(archMesh);
+
+        // 下垂三段柔顺 S 曲线渐变薄纱尾带（无突兀硬横杠，自然收尖飘逸！）
+        const segs = [];
+        let parentNode = ribRoot;
+        let anchorPos = new THREE.Vector3(side * 0.168, -0.095, -0.005);
+        for (let s = 0; s < 3; s++) {
+          const piv = new THREE.Group();
+          piv.position.copy(anchorPos);
+          const len = 0.21 - s * 0.015;
+          const wTop = 0.040 + s * 0.010;
+          const wBot = s === 2 ? 0.004 : (0.052 + s * 0.010);
+          const swayX = side * (s === 0 ? 0.015 : (s === 1 ? 0.028 : 0.018));
+          const segPts = [
+            new THREE.Vector3(0, 0, 0),
+            new THREE.Vector3(swayX * 0.5, -len * 0.5, 0.018),
+            new THREE.Vector3(swayX, -len, 0.006)
+          ];
+          const pMesh = new THREE.Mesh(buildFlatRibbonGeo(segPts, wTop, wBot, 8), ribbonSilkMat);
+          pMesh.rotation.y = side * 0.28;
+          piv.add(pMesh);
+          parentNode.add(piv);
+          segs.push(piv);
+          parentNode = piv;
+          anchorPos = new THREE.Vector3(swayX, -len, 0.006);
+        }
+        rawUpperChest.add(ribRoot);
+        animHandles.ribbons.push({ side, segs });
+      });
+    }
+
+    // 4. 【不对称左侧广袖】（实体双层月白+黛青鎏金广袖，挂载于 leftLowerArm 沿 -X 自然舒展！）
+    const rawLeftForearm = vrm.humanoid.getRawBoneNode('leftLowerArm');
+    if (rawLeftForearm) {
+      const sleeveGrp = new THREE.Group();
+      sleeveGrp.name = 'Outfit_Top_AsymWideLeftSleeve';
+      // 外层月白丝绸宽袖筒
+      const outerSlv = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.044, 0.21, 18, 1, true), ivorySilkMat);
+      outerSlv.rotation.z = Math.PI / 2;
+      outerSlv.position.set(-0.115, -0.010, 0);
+      // 黛青阔袖口边
+      const cuffTeal = new THREE.Mesh(new THREE.CylinderGeometry(0.106, 0.088, 0.052, 18, 1, true), jadeDarkMat);
+      cuffTeal.rotation.z = Math.PI / 2;
+      cuffTeal.position.set(-0.195, -0.014, 0);
+      // 鎏金袖缘包边环
+      const cuffGold = new THREE.Mesh(new THREE.TorusGeometry(0.104, 0.0055, 8, 20), goldMat);
+      cuffGold.rotation.y = Math.PI / 2;
+      cuffGold.position.set(-0.218, -0.015, 0);
+      const midGold = new THREE.Mesh(new THREE.TorusGeometry(0.087, 0.0045, 8, 20), goldMat);
+      midGold.rotation.y = Math.PI / 2;
+      midGold.position.set(-0.168, -0.012, 0);
+      sleeveGrp.add(outerSlv, cuffTeal, cuffGold, midGold);
+      rawLeftForearm.add(sleeveGrp);
+    }
+
+    // 5. 【不对称右侧紧身黛青鎏金护腕】（挂载于 rightLowerArm 沿 +X 干练持剑！）
+    const rawRightForearm = vrm.humanoid.getRawBoneNode('rightLowerArm');
+    if (rawRightForearm) {
+      const bracerGrp = new THREE.Group();
+      bracerGrp.name = 'Outfit_Top_AsymRightBracer';
+      const bracerBody = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.185, 14), jadeDarkMat);
+      bracerBody.rotation.z = -Math.PI / 2;
+      bracerBody.position.set(0.11, 0, 0);
+      const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.0045, 8, 16), goldMat);
+      ring1.rotation.y = Math.PI / 2; ring1.position.set(0.025, 0, 0);
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.037, 0.005, 8, 16), goldMat);
+      ring2.rotation.y = Math.PI / 2; ring2.position.set(0.195, 0, 0);
+      const gemStud = new THREE.Mesh(new THREE.OctahedronGeometry(0.009, 0), jadeMat);
+      gemStud.position.set(0.16, 0.038, 0);
+      bracerGrp.add(bracerBody, ring1, ring2, gemStud);
+      rawRightForearm.add(bracerGrp);
+    }
+
+    // 6. 【双肩鎏金云肩饰片】
+    const rawLUp = vrm.humanoid.getRawBoneNode('leftUpperArm');
+    const rawRUp = vrm.humanoid.getRawBoneNode('rightUpperArm');
+    [[-1, rawLUp], [1, rawRUp]].forEach(([side, bone]) => {
+      if (!bone) return;
+      const paul = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.45), jadeMidMat);
+      paul.scale.set(1.15, 0.55, 0.95);
+      paul.position.set(side * 0.032, 0.038, 0);
+      paul.rotation.z = -side * 0.35;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.004, 6, 14), goldMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(0, 0.008, 0);
+      paul.add(rim);
+      bone.add(paul);
+    });
+
+    // 7. 【腰间立体玉扣、玉佩流苏 + 四片多层不对称燕尾仙侠长摆】（挂载于 hips，零穿模物理摆动！）
+    const rawHips = vrm.humanoid.getRawBoneNode('hips');
+    if (rawHips) {
+      // 腰前八角金玉扣
+      const waistBuckle = new THREE.Group();
+      waistBuckle.name = 'Accessories_WaistJadeBuckle';
+      waistBuckle.position.set(-0.025, 0.095, -0.136);
+      const wGold = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.032, 0.012, 8), goldMat);
+      wGold.rotation.x = Math.PI / 2;
+      const wGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.017, 0), jadeMat);
+      wGem.scale.set(1, 1, 0.55); wGem.position.z = -0.007;
+      waistBuckle.add(wGold, wGem);
+
+      // 悬垂玉佩与青色丝绸流苏（可动态摆动）
+      const tasselPivot = new THREE.Group();
+      tasselPivot.position.set(0, -0.028, -0.008);
+      const jBead = new THREE.Mesh(new THREE.SphereGeometry(0.013, 10, 8), jadeMat);
+      jBead.position.y = -0.025;
+      const tCap = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.018, 8), goldMat);
+      tCap.position.y = -0.048;
+      const tBody = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.018, 0.135, 10), jadeMidMat);
+      tBody.position.y = -0.120;
+      tasselPivot.add(jBead, tCap, tBody);
+      waistBuckle.add(tasselPivot);
+      rawHips.add(waistBuckle);
+      animHandles.tassel = tasselPivot;
+
+      // 多层独立燕尾裙摆工厂（带立体厚度、金边云纹，外扩避开裙身与大腿，随行走/风速摆动！）
+      const makePanel = (name, x, y, z, rotY, tiltX, tiltZ, wTop, wBot, len, mat, tipLen) => {
+        const piv = new THREE.Group();
+        piv.name = name;
+        piv.position.set(x, y, z);
+        piv.rotation.set(tiltX, rotY, tiltZ);
+        const sh = new THREE.Shape();
+        sh.moveTo(-wTop * 0.5, 0);
+        sh.lineTo( wTop * 0.5, 0);
+        sh.lineTo( wBot * 0.5, -len);
+        if (tipLen > 0) sh.lineTo(0, -len - tipLen);
+        sh.lineTo(-wBot * 0.5, -len);
+        sh.closePath();
+        const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.0045, bevelEnabled: false });
+        geo.translate(0, 0, -0.0022);
+        const mesh = new THREE.Mesh(geo, mat);
+        // 底部鎏金镶边
+        const border = new THREE.Mesh(new THREE.BoxGeometry(wBot * 0.94, 0.012, 0.007), goldMat);
+        border.position.set(0, -len + 0.012, 0);
+        mesh.add(border);
+        piv.add(mesh);
+        rawHips.add(piv);
+        animHandles.swallowtails.push({ piv, baseRx: tiltX, baseRz: tiltZ, phase: x * 4 + z * 3 });
+      };
+
+      // 前斜不对称黛青织金垂襟（偏向右侧，露出一侧月白裙摆）
+      makePanel('Outfit_Bottom_FrontApron', -0.025, 0.065, -0.142, 0.14, -0.15, -0.04, 0.095, 0.135, 0.34, jadeDarkMat, 0.08);
+      // 左/右双侧翼月白金纹长摆
+      makePanel('Outfit_Bottom_WingL', -0.165, 0.055, -0.01, -Math.PI * 0.50, 0.0, -0.22, 0.11, 0.18, 0.42, ivorySilkMat, 0.09);
+      makePanel('Outfit_Bottom_WingR',  0.165, 0.055, -0.01,  Math.PI * 0.50, 0.0,  0.22, 0.11, 0.18, 0.42, ivorySilkMat, 0.09);
+      // 后方标志性双开叉青绿燕尾仙摆（垂至小腿肚，高辨识度剪影！）
+      makePanel('Outfit_Bottom_SwallowtailL', -0.095, 0.060, 0.125, -0.26, 0.20, -0.12, 0.125, 0.185, 0.62, jadeMidMat, 0.14);
+      makePanel('Outfit_Bottom_SwallowtailR',  0.095, 0.060, 0.125,  0.26, 0.20,  0.12, 0.125, 0.185, 0.62, jadeMidMat, 0.14);
+    }
+
+    // 8. 【金玉凤凰发冠、斜插步摇发簪 + 青玉水滴耳坠】（挂载于 head）
+    if (rawHead) {
+      const crown = new THREE.Group();
+      crown.name = 'Accessories_PhoenixHairpin';
+      crown.position.set(0, 0.215, 0.025);
+      // 鎏金莲瓣发冠
+      const crownCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.018, 0), jadeMat);
+      crownCore.scale.set(0.9, 1.3, 0.6);
+      crownCore.position.set(0, 0.018, -0.022);
+      const wingL = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.058, 4), goldMat);
+      wingL.position.set(-0.032, 0.024, -0.018); wingL.rotation.z = 0.68;
+      const wingR = wingL.clone(); wingR.position.x = 0.032; wingR.rotation.z = -0.68;
+      // 斜插鎏金玉簪杆
+      const pinRod = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0022, 0.27, 8), goldMat);
+      pinRod.rotation.z = Math.PI * 0.44;
+      pinRod.position.set(0.01, 0.016, -0.01);
+      // 簪尾凤羽金饰 + 垂落青玉步摇珠
+      const pinOrn = new THREE.Mesh(new THREE.OctahedronGeometry(0.016, 0), goldMat);
+      pinOrn.scale.set(1.4, 0.7, 0.6);
+      pinOrn.position.set(-0.122, 0.042, -0.01);
+      const dropPearl = new THREE.Mesh(new THREE.ConeGeometry(0.007, 0.022, 6), jadeMat);
+      dropPearl.rotation.x = Math.PI;
+      dropPearl.position.set(-0.126, 0.004, -0.01);
+      crown.add(crownCore, wingL, wingR, pinRod, pinOrn, dropPearl);
+      rawHead.add(crown);
+
+      // 双侧青玉水滴耳坠
+      [-1, 1].forEach((side) => {
+        const ear = new THREE.Group();
+        ear.position.set(side * 0.084, 0.022, -0.015);
+        const stud = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 6, 6), goldMat);
+        const drop = new THREE.Mesh(new THREE.OctahedronGeometry(0.0085, 0), jadeMat);
+        drop.scale.set(0.65, 1.55, 0.65);
+        drop.position.y = -0.018;
+        ear.add(stud, drop);
+        rawHead.add(ear);
+      });
+    }
+
+    return animHandles;
   }
 
   async function preloadModels(onProgress) {
@@ -299,7 +668,32 @@
     let spinPart = null;
     let accentHex = 0x38bdf8;
 
-    if (tplKey === 'boy') {
+    if (tplKey === 'orientalLady') {
+      // 【青霄玉剑 · 东方仙侠青玉鎏金长剑】
+      accentHex = 0x2dd4bf;
+      const jadeGlowMat = new THREE.MeshStandardMaterial({ color: 0x99f6e4, emissive: 0x2dd4bf, emissiveIntensity: 1.85, roughness: 0.14 });
+      const tealWrapMat = new THREE.MeshStandardMaterial({ color: 0x134e4a, roughness: 0.66, metalness: 0.12 });
+      const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.017, 0.25, 10), tealWrapMat);
+      hilt.rotation.x = Math.PI / 2; hilt.position.z = 0.05;
+      const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), jadeGlowMat);
+      pommel.position.z = 0.185;
+      // 东方云纹莲花鎏金剑格
+      const guardC = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.052, 0.032, 8), goldMat);
+      guardC.rotation.x = Math.PI / 2; guardC.position.z = -0.085;
+      const wingL = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.11, 4), goldMat);
+      wingL.rotation.z = Math.PI * 0.42; wingL.position.set(-0.075, 0, -0.095);
+      const wingR = wingL.clone(); wingR.rotation.z = -Math.PI * 0.42; wingR.position.x = 0.075;
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), jadeGlowMat);
+      gem.position.z = -0.092;
+      // 纤长明镜双刃仙剑身 + 青翠灵纹剑脊
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.010, 0.90), steelMat);
+      blade.position.z = -0.55; blade.castShadow = true;
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.19, 4), steelMat);
+      tip.rotation.x = -Math.PI / 2; tip.rotation.z = Math.PI / 4; tip.scale.set(1.18, 0.22, 1.0); tip.position.z = -1.09;
+      const fuller = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.014, 0.78), jadeGlowMat);
+      fuller.position.z = -0.51;
+      grp.add(hilt, pommel, guardC, wingL, wingR, gem, blade, tip, fuller);
+    } else if (tplKey === 'boy') {
       // 【苍穹风华 · 单手长剑】
       accentHex = 0x38bdf8;
       const glowMat = new THREE.MeshStandardMaterial({ color: 0xa5f3fc, emissive: 0x38bdf8, emissiveIntensity: 1.75, roughness: 0.15 });
@@ -448,7 +842,13 @@
     contactShadow.position.y = tpl.groundY + 0.01;
     root.add(contactShadow);
 
-    // 为三位主角挂载专属原神武器（右手握持 / 背部浮空双形态随时切换！）
+    // 若为「青霄仙子·东方风成女体」，装配全套 3D 东方仙侠立体配饰（胸口徽章、不对称广袖、燕尾长摆、飞天飘带、金玉发冠）
+    let orientalAnim = null;
+    if (tplKey === 'orientalLady' && vrmInstance) {
+      orientalAnim = buildOrientalLadyOutfitAndAccessories(vrmInstance);
+    }
+
+    // 为四位主角挂载专属原神武器（右手握持 / 背部浮空双形态随时切换！）
     let weaponCtrl = null;
     if (isHero && vrmInstance) {
       const rawHand = vrmInstance.humanoid.getRawBoneNode('rightHand');
@@ -491,7 +891,7 @@
 
     root.userData.rig = {
       tplKey, isGirl, isHero, vrm: vrmInstance, modelHolder, baseHolderY, contactShadow, bones, restHipsY,
-      weaponCtrl,
+      weaponCtrl, orientalAnim,
       smooth: {
         moveW: 0,
         jogW: 0,
@@ -907,6 +1307,34 @@
     if (wCtrl && !wCtrl.drawn) {
       // 收剑浮空背负时轻微悬浮呼吸起伏
       wCtrl.backAnchor.position.y = 0.18 + Math.sin(elapsed * 2.2) * 0.032;
+    }
+
+    // 东方风成女体「青霄仙子」专属动态布料物理：燕尾长摆、飞天双披帛、腰间玉佩流苏与胸口风核微呼吸！
+    if (rig.orientalAnim) {
+      const oa = rig.orientalAnim;
+      const windA = weatherState.windIntensity * 0.35 + clamp(horizSpeed * 0.055 + dw * 0.45, 0, 0.72);
+      for (let i = 0; i < oa.swallowtails.length; i++) {
+        const st = oa.swallowtails[i];
+        const wave = Math.sin(elapsed * (2.6 + mw * 4.5) + st.phase) * (0.045 + windA * 0.18);
+        st.piv.rotation.x = st.baseRx + windA * 0.36 + wave;
+        st.piv.rotation.z = st.baseRz + Math.cos(elapsed * 2.1 + st.phase) * (0.03 + windA * 0.08);
+      }
+      for (let i = 0; i < oa.ribbons.length; i++) {
+        const rb = oa.ribbons[i];
+        for (let s = 0; s < rb.segs.length; s++) {
+          const seg = rb.segs[s];
+          const lag = s * 0.95;
+          seg.rotation.x = (0.08 + windA * 0.42) + Math.sin(elapsed * (2.9 + mw * 3.8) - lag) * (0.07 + windA * 0.16);
+          seg.rotation.z = rb.side * (0.05 + windA * 0.12) + Math.cos(elapsed * 2.3 - lag) * (0.06 + windA * 0.11);
+        }
+      }
+      if (oa.tassel) {
+        oa.tassel.rotation.x = windA * 0.25 + Math.sin(elapsed * 3.2) * (0.04 + mw * 0.12);
+        oa.tassel.rotation.z = Math.sin(elapsed * 2.4 + 0.8) * (0.05 + mw * 0.14) - S.turnLean * 0.4;
+      }
+      if (oa.visionGem && oa.visionGem.material) {
+        oa.visionGem.material.emissiveIntensity = 1.45 + 0.35 * Math.sin(elapsed * 2.8);
+      }
     }
 
     const idleW = 1 - mw;

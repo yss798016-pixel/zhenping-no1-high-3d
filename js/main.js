@@ -97,18 +97,20 @@
     scene.environment = currentEnvRT.texture;
   }
 
-  // 三位全新 CC0 二次元学院主角（一键热切换！）
+  // 四位高精度二次元主角（全新东方风成女体「青霄仙子」默认登场，一键热切换！）
+  const heroOriental = window.ZPYG_CHAR.createStudentCharacter({ heroKey: 'orientalLady', isHero: true, castShadow: true });
   const heroBoy  = window.ZPYG_CHAR.createStudentCharacter({ heroKey: 'boy',   isHero: true, castShadow: true });
   const heroGirl = window.ZPYG_CHAR.createStudentCharacter({ heroKey: 'girlA', isHero: true, castShadow: true });
   const heroVita = window.ZPYG_CHAR.createStudentCharacter({ heroKey: 'girlB', isHero: true, castShadow: true });
-  const heroes = [heroBoy, heroGirl, heroVita];
-  const heroNames = ['🧑‍🎓 清风少年', '👩‍🎓 明月学姐', '✨ 星瞳少女'];
-  heroBoy.visible = true;
+  const heroes = [heroOriental, heroBoy, heroGirl, heroVita];
+  const heroNames = ['🪷 青霄仙子（东方成女）', '🧑‍🎓 清风少年', '👩‍🎓 明月学姐', '✨ 星瞳少女'];
+  heroOriental.visible = true;
+  heroBoy.visible = false;
   heroGirl.visible = false;
   heroVita.visible = false;
-  scene.add(heroBoy, heroGirl, heroVita);
+  scene.add(heroOriental, heroBoy, heroGirl, heroVita);
 
-  let playerMesh = heroBoy;
+  let playerMesh = heroOriental;
 
   // 1. 原神风系柔边气流冲击环（冲刺与 360° 翻滚瞬间绽放，羽化旋风弧光告别生硬白圈！）
   const dashRingGeo = new THREE.PlaneGeometry(1.85, 1.85);
@@ -490,7 +492,7 @@
     preferredView: 'third',
     preferredSpawn: 'north_gate',
     heroIndex: 0,
-    isGirlHero: false,
+    isGirlHero: true,
     hour: 10.5,
     snowing: false,
     weatherMode: 'clear',
@@ -758,7 +760,7 @@
 
     const prevRotY = playerMesh ? playerMesh.rotation.y : (Math.PI - 0.18);
     state.heroIndex = idx;
-    state.isGirlHero = (idx !== 0);
+    state.isGirlHero = (idx !== 1);
     heroes.forEach((h, i) => { h.visible = (i === idx); });
     playerMesh = heroes[idx];
     playerMesh.position.copy(state.pos);
@@ -879,7 +881,7 @@
       btn.textContent = state.weaponDrawn ? '⚔️ 收剑' : '⚔️ 拔剑';
     }
     if (state.started) {
-      const wNames = ['苍穹风华·长剑', '霜月流光·太刀', '星辉权杖·法杖'];
+      const wNames = ['青霄玉剑·仙剑', '苍穹风华·长剑', '霜月流光·太刀', '星辉权杖·法杖'];
       showBanner(
         state.weaponDrawn ? `⚔️ 已持握：${wNames[state.heroIndex]}` : `✨ 已浮空背负：${wNames[state.heroIndex]}`,
         state.weaponDrawn ? '按 X 键或点「⚡ 挥斩」施展元素斩击！' : '角色已切换自然空手待机 · 按 B 键随时拔出武器'
