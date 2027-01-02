@@ -244,14 +244,16 @@
     }));
   }
 
-  function applyRelaxedFingers(bones, curlAmount) {
-    const c = clamp(curlAmount, 0, 1.8);
+  function applyRelaxedFingers(bones, curlAmount, rightGrip = false) {
+    const c = clamp(curlAmount, 0, 1.85);
+    // 真实人手自然放松梯度：食指微弯 -> 中指 -> 无名指 -> 小指依次收拢成柔和自然弧度
     const fingerSpecs = [
-      ['Index',  0.22, 0.28, 0.18],
-      ['Middle', 0.28, 0.34, 0.22],
-      ['Ring',   0.34, 0.40, 0.26],
-      ['Little', 0.40, 0.46, 0.30]
+      ['Index',  0.46, 0.54, 0.34],
+      ['Middle', 0.58, 0.68, 0.44],
+      ['Ring',   0.70, 0.80, 0.54],
+      ['Little', 0.82, 0.92, 0.62]
     ];
+    const rCurl = rightGrip ? 1.62 : c;
     for (const [f, p1, p2, p3] of fingerSpecs) {
       const lP = bones['left' + f + 'Proximal'];
       const lI = bones['left' + f + 'Intermediate'];
@@ -263,14 +265,98 @@
       const rP = bones['right' + f + 'Proximal'];
       const rI = bones['right' + f + 'Intermediate'];
       const rD = bones['right' + f + 'Distal'];
-      if (rP) rP.rotation.set(0, 0, -p1 * c);
-      if (rI) rI.rotation.set(0, 0, -p2 * c);
-      if (rD) rD.rotation.set(0, 0, -p3 * c);
+      if (rP) rP.rotation.set(0, 0, -p1 * rCurl);
+      if (rI) rI.rotation.set(0, 0, -p2 * rCurl);
+      if (rD) rD.rotation.set(0, 0, -p3 * rCurl);
     }
-    if (bones.leftThumbProximal) bones.leftThumbProximal.rotation.set(0, -0.26 * c, 0.18 * c);
-    if (bones.leftThumbIntermediate) bones.leftThumbIntermediate.rotation.set(0, -0.18 * c, 0);
-    if (bones.rightThumbProximal) bones.rightThumbProximal.rotation.set(0, 0.26 * c, -0.18 * c);
-    if (bones.rightThumbIntermediate) bones.rightThumbIntermediate.rotation.set(0, 0.18 * c, 0);
+    // 拇指自然贴靠食指外侧（挥剑握柄时紧扣剑柄）
+    if (bones.leftThumbProximal) bones.leftThumbProximal.rotation.set(0.18 * c, -0.34 * c, 0.26 * c);
+    if (bones.leftThumbIntermediate) bones.leftThumbIntermediate.rotation.set(0, -0.28 * c, 0.14 * c);
+    if (bones.rightThumbProximal) bones.rightThumbProximal.rotation.set(0.18 * rCurl, 0.34 * rCurl, -0.26 * rCurl);
+    if (bones.rightThumbIntermediate) bones.rightThumbIntermediate.rotation.set(0, 0.28 * rCurl, -0.14 * rCurl);
+  }
+
+  // =========================================================================
+  // 三主角专属原神风 3D 武器工坊（剑刃朝 -Z 方向，柄心位于原点，精准握于右手掌心！）
+  // boy: 苍穹风华·风系长剑 | girlA: 霜月流光·紫霜太刀 | girlB: 星辉权杖·元素法杖
+  // =========================================================================
+  function buildHeroWeapon(tplKey) {
+    const grp = new THREE.Group();
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.90, roughness: 0.16, envMapIntensity: 1.65 });
+    const goldMat  = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.85, roughness: 0.24, envMapIntensity: 1.45 });
+    const wrapMat  = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.10 });
+    let spinPart = null;
+    let accentHex = 0x38bdf8;
+
+    if (tplKey === 'boy') {
+      // 【苍穹风华 · 单手长剑】
+      accentHex = 0x38bdf8;
+      const glowMat = new THREE.MeshStandardMaterial({ color: 0xa5f3fc, emissive: 0x38bdf8, emissiveIntensity: 1.75, roughness: 0.15 });
+      const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.019, 0.24, 10), wrapMat);
+      hilt.rotation.x = Math.PI / 2; hilt.position.z = 0.04;
+      const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), glowMat);
+      pommel.position.z = 0.175;
+      // 展翼金纹护手
+      const guardC = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.032, 0.042), goldMat);
+      guardC.position.z = -0.085;
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.022, 0.055), goldMat);
+      wingL.position.set(-0.125, 0, -0.11); wingL.rotation.y = 0.42;
+      const wingR = wingL.clone(); wingR.position.x = 0.125; wingR.rotation.y = -0.42;
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), glowMat);
+      gem.position.z = -0.085;
+      // 修长双刃精钢剑身 + 青蓝风元素血槽流光
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.012, 0.86), steelMat);
+      blade.position.z = -0.53; blade.castShadow = true;
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.18, 4), steelMat);
+      tip.rotation.x = -Math.PI / 2; tip.rotation.z = Math.PI / 4; tip.scale.set(1.2, 0.24, 1.0); tip.position.z = -1.05;
+      const fuller = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.016, 0.72), glowMat);
+      fuller.position.z = -0.48;
+      grp.add(hilt, pommel, guardC, wingL, wingR, gem, blade, tip, fuller);
+    } else if (tplKey === 'girlA') {
+      // 【霜月流光 · 优雅太刀】
+      accentHex = 0xc084fc;
+      const glowMat = new THREE.MeshStandardMaterial({ color: 0xf3e8ff, emissive: 0xa855f7, emissiveIntensity: 1.80, roughness: 0.14 });
+      const tsukaMat = new THREE.MeshStandardMaterial({ color: 0x312e81, roughness: 0.68 });
+      const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.017, 0.29, 10), tsukaMat);
+      hilt.rotation.x = Math.PI / 2; hilt.position.z = 0.06;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.03, 10), goldMat);
+      cap.rotation.x = Math.PI / 2; cap.position.z = 0.21;
+      // 精致镂空圆形金锷（Tsuba）
+      const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.014, 16), goldMat);
+      tsuba.rotation.x = Math.PI / 2; tsuba.position.z = -0.09;
+      // 优雅微弧三段太刀刃 + 紫霞流光刃纹
+      const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.038, 0.42), steelMat);
+      b1.position.set(0, 0.002, -0.30); b1.castShadow = true;
+      const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.035, 0.40), steelMat);
+      b2.position.set(0, 0.016, -0.70); b2.rotation.x = 0.05; b2.castShadow = true;
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.18, 4), steelMat);
+      tip.rotation.x = -Math.PI / 2 + 0.08; tip.scale.set(0.32, 1.0, 1.0); tip.position.set(0, 0.032, -0.98);
+      const edgeGlow = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.010, 0.80), glowMat);
+      edgeGlow.position.set(0, -0.004, -0.50); edgeGlow.rotation.x = 0.026;
+      grp.add(hilt, cap, tsuba, b1, b2, tip, edgeGlow);
+    } else {
+      // 【星辉权杖 · 天体元素法杖】
+      accentHex = 0xfacc15;
+      const glowMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfacc15, emissiveIntensity: 1.95, roughness: 0.12 });
+      const shaftMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.55, roughness: 0.25 });
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.014, 1.48, 12), shaftMat);
+      shaft.rotation.x = Math.PI / 2; shaft.position.z = -0.36; shaft.castShadow = true;
+      const ringBot = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.012, 0.10, 10), goldMat);
+      ringBot.rotation.x = Math.PI / 2; ringBot.position.z = 0.40;
+      const crownBase = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.12, 8), goldMat);
+      crownBase.rotation.x = -Math.PI / 2; crownBase.position.z = -1.10;
+      // 杖顶自旋金环 + 悬浮发光星晶核心！
+      spinPart = new THREE.Group();
+      spinPart.position.z = -1.25;
+      const outerHalo = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.014, 10, 28), goldMat);
+      const innerHalo = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.009, 8, 24), goldMat);
+      innerHalo.rotation.y = Math.PI / 3;
+      const starCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.058, 0), glowMat);
+      spinPart.add(outerHalo, innerHalo, starCore);
+      grp.add(shaft, ringBot, crownBase, spinPart);
+    }
+
+    return { mesh: grp, spinPart, accentHex };
   }
 
   function createStudentCharacter(opts = {}) {
@@ -351,8 +437,45 @@
     contactShadow.position.y = tpl.groundY + 0.01;
     root.add(contactShadow);
 
+    // 为三位主角挂载专属原神武器（右手握持 / 背部浮空双形态随时切换！）
+    let weaponCtrl = null;
+    if (isHero && vrmInstance) {
+      const rawHand = vrmInstance.humanoid.getRawBoneNode('rightHand');
+      const rawChest = vrmInstance.humanoid.getRawBoneNode('chest') || vrmInstance.humanoid.getRawBoneNode('spine');
+      if (rawHand && rawChest) {
+        const wBuilt = buildHeroWeapon(tplKey);
+        const handAnchor = new THREE.Group();
+        // 精准贴合右手掌心：法杖竖直向上举托星环；长剑与太刀则按原神单手剑姿态帅气斜指前下方！
+        if (tplKey === 'girlB') {
+          handAnchor.position.set(0.072, -0.024, -0.012);
+          handAnchor.rotation.set(0.08, 0.04, 0);
+        } else {
+          handAnchor.position.set(0.076, -0.024, -0.012);
+          handAnchor.rotation.set(Math.PI * 0.64, 0.12, -0.14);
+        }
+        rawHand.add(handAnchor);
+
+        const backAnchor = new THREE.Group();
+        // 原神同款背部浮空斜背：剑柄在右肩后上方、剑身斜向背心左下方（绝不朝天竖成天线！）
+        backAnchor.position.set(0.06, 0.24, 0.22);
+        backAnchor.rotation.set(-Math.PI * 0.56, 0.14, 0.52);
+        rawChest.add(backAnchor);
+
+        handAnchor.add(wBuilt.mesh);
+        weaponCtrl = {
+          mesh: wBuilt.mesh,
+          spinPart: wBuilt.spinPart,
+          accentHex: wBuilt.accentHex,
+          handAnchor,
+          backAnchor,
+          drawn: true
+        };
+      }
+    }
+
     root.userData.rig = {
       tplKey, isGirl, isHero, vrm: vrmInstance, modelHolder, baseHolderY, contactShadow, bones, restHipsY,
+      weaponCtrl,
       smooth: {
         moveW: 0,
         jogW: 0,
@@ -364,6 +487,7 @@
         swimPitch: 0,
         waveBlend: 0,
         cheerBlend: 0,
+        attackBlend: 0,
         landSquash: 0,
         turnLean: 0,
         headYaw: 0,
@@ -526,6 +650,9 @@
       dashTime = 0,
       rollTime = 0,
       rollDuration = 0.56,
+      attackTime = 0,
+      attackDuration = 0.46,
+      attackCombo = 0,
       isSitting = false,
       isSwimming = false,
       lookAtYaw = null
@@ -753,31 +880,84 @@
     let lToesRx = sampleGaitChannel('toesX', uL, jw, rw) * mw;
     let rToesRx = sampleGaitChannel('toesX', uR, jw, rw) * mw;
 
-    // 5. 上肢摆臂（滞后半拍自然摆动，肘部随前摆柔和弯曲、后摆舒展，始终清透悬于体侧外缘！）
-    const armOutZ = isGirl ? 1.35 : 1.33;
+    // 5. 上肢自然姿态与摆臂（彻底告别死板垂臂与僵硬外翻手掌！）
+    //    静止待机：优雅微曲手肘、前臂轻微内旋使掌心柔和朝内贴近大腿外侧、手腕内收自然松弛；
+    //    手持专属武器时：右手帅气斜持剑/太刀/法杖，刀尖微斜朝前下方，极具原神主角气场！
+    const wCtrl = rig.weaponCtrl;
+    const holdingWeapon = !!(wCtrl && wCtrl.drawn && !isSitting && !isSwimming && S.waveBlend < 0.2 && S.cheerBlend < 0.2);
+    if (wCtrl && wCtrl.spinPart) {
+      wCtrl.spinPart.rotation.z += safeDt * 1.9;
+      wCtrl.spinPart.rotation.y += safeDt * 1.1;
+    }
+    if (wCtrl && !wCtrl.drawn) {
+      // 收剑浮空背负时轻微悬浮呼吸起伏
+      wCtrl.backAnchor.position.y = 0.18 + Math.sin(elapsed * 2.2) * 0.032;
+    }
+
+    const idleW = 1 - mw;
+    // 静止时比行走更柔和地微靠身体，肘部自然弯曲 ~20°~24° 并略微前带（告别僵尸直臂！）
+    const armOutZ = lerp(isGirl ? 1.38 : 1.36, isGirl ? 1.33 : 1.31, mw);
     const lArmSw = sampleGaitChannel('armX', uArmL, jw, rw) * mw;
     const rArmSw = sampleGaitChannel('armX', uArmR, jw, rw) * mw;
-    const lElb   = lerp(0.20, sampleGaitChannel('elbowY', uArmL, jw, rw), mw);
-    const rElb   = lerp(0.20, sampleGaitChannel('elbowY', uArmR, jw, rw), mw);
+    const lElb   = lerp(isGirl ? 0.34 : 0.30, sampleGaitChannel('elbowY', uArmL, jw, rw), mw);
+    const rElb   = lerp(isGirl ? 0.34 : 0.30, sampleGaitChannel('elbowY', uArmR, jw, rw), mw);
 
-    let lShldRz =  0.04 + breath * 0.014 * (1 - mw) - lArmSw * 0.08;
-    let rShldRz = -0.04 - breath * 0.014 * (1 - mw) + rArmSw * 0.08;
+    let lShldRz =  0.05 + breath * 0.014 * idleW - lArmSw * 0.08;
+    let rShldRz = -0.05 - breath * 0.014 * idleW + rArmSw * 0.08;
 
-    let lUpArmRx = lArmSw + lerp(0.02, 0.08, jw) * mw;
-    let rUpArmRx = rArmSw + lerp(0.02, 0.08, jw) * mw;
-    // 跑步时双臂略微向体侧外展一点避免屈肘擦腰
-    let lUpArmRy = -0.06 * (1 - mw) - (0.10 * jw + 0.06 * rw) * mw;
-    let rUpArmRy =  0.06 * (1 - mw) + (0.10 * jw + 0.06 * rw) * mw;
-    let lUpArmRz =  armOutZ - (0.04 * jw + 0.08 * rw) * mw - breath * 0.016 * (1 - mw);
-    let rUpArmRz = -armOutZ + (0.04 * jw + 0.08 * rw) * mw + breath * 0.016 * (1 - mw);
+    // 静止时略带微妙不对称微姿态（左臂轻垂微屈，右臂持武器时微微后展斜握剑！）
+    let lUpArmRx = lArmSw + lerp(0.05, 0.08, jw) * mw + 0.06 * idleW;
+    let rUpArmRx = rArmSw + lerp(0.05, 0.08, jw) * mw + (holdingWeapon ? -0.14 : 0.04) * idleW;
+    let lUpArmRy =  0.10 * idleW - (0.08 * jw + 0.06 * rw) * mw;
+    let rUpArmRy = -0.10 * idleW + (0.08 * jw + 0.06 * rw) * mw;
+    let lUpArmRz =  armOutZ - (0.04 * jw + 0.08 * rw) * mw - breath * 0.014 * idleW;
+    let rUpArmRz = -armOutZ + (0.04 * jw + 0.08 * rw) * mw + breath * 0.014 * idleW + (holdingWeapon ? 0.14 * idleW : 0);
 
+    // 手臂自然内旋（负 X 旋转把掌心柔和转向大腿与后方，手背自然朝外前方，彻底告别翻掌企鹅手！）
+    let lLoArmRx = -0.34 * idleW;
+    let rLoArmRx = (holdingWeapon ? -0.14 : -0.34) * idleW;
     let lLoArmRy = -lElb;
-    let rLoArmRy =  rElb;
+    let rLoArmRy =  holdingWeapon ? lerp(0.36, rElb, mw) : rElb;
     let lLoArmRz = 0;
     let rLoArmRz = 0;
-    // 手腕随摆臂产生细微松弛跟随（告别铁板僵尸手！）
-    let lHandRx = -lArmSw * 0.14, lHandRz =  0.06;
-    let rHandRx = -rArmSw * 0.14, rHandRz = -0.06;
+
+    // 手腕向内轻收贴合腿侧（左正右负为向躯干内收，彻底治愈手腕外翘！）
+    let lHandRx = -lArmSw * 0.12;
+    let lHandRy = -0.08 * idleW;
+    let lHandRz =  0.14 * idleW + 0.04 * mw;
+    let rHandRx = -rArmSw * 0.12;
+    let rHandRy =  holdingWeapon ? 0.16 : (0.08 * idleW);
+    let rHandRz =  holdingWeapon ? -0.16 : (-0.14 * idleW - 0.04 * mw);
+
+    // 原神元素挥斩二连击（按 X 或点击 ⚡ 挥斩触发，持续 0.46s！）
+    if (attackTime > 0.001 && !isSwimming && !isSitting) {
+      const au = clamp(1 - attackTime / attackDuration, 0, 1);
+      const env = Math.sin(au * Math.PI);
+      const isSecond = (attackCombo % 2 === 1);
+      // 第一段：右上至左下潇洒斜劈；第二段：左横扫至右优雅回斩！
+      const sweep = smoothstep(0.12, 0.78, au);
+      const twist = isSecond ? lerp(-0.42, 0.48, sweep) : lerp(0.36, -0.44, sweep);
+      spineRy = lerp(spineRy, twist * 0.55, env);
+      chestRy = lerp(chestRy, twist * 0.85, env);
+      spineRx = lerp(spineRx, -0.16, env);
+      rShldRz = lerp(rShldRz, -0.18, env);
+      if (!isSecond) {
+        rUpArmRx = lerp(rUpArmRx, lerp(-0.35, 1.38, sweep), env);
+        rUpArmRy = lerp(rUpArmRy, lerp(-0.55, 0.92, sweep), env);
+        rUpArmRz = lerp(rUpArmRz, lerp( 0.42, -0.92, sweep), env);
+        rLoArmRy = lerp(rLoArmRy, lerp(0.95, 0.22, sweep), env);
+      } else {
+        rUpArmRx = lerp(rUpArmRx, lerp(1.15, 0.28, sweep), env);
+        rUpArmRy = lerp(rUpArmRy, lerp(0.88, -0.95, sweep), env);
+        rUpArmRz = lerp(rUpArmRz, lerp(-0.35, -0.48, sweep), env);
+        rLoArmRy = lerp(rLoArmRy, lerp(0.65, 0.18, sweep), env);
+      }
+      rHandRy = lerp(rHandRy, 0.18, env);
+      // 左臂顺势后展保持战斗平衡美感
+      lUpArmRx = lerp(lUpArmRx, -0.42, env);
+      lUpArmRz = lerp(lUpArmRz, 1.05, env);
+      lLoArmRy = lerp(lLoArmRy, -0.58, env);
+    }
 
     // 原神瞬时冲刺爆发 (Dash Burst)：极速流线型前冲 + 双臂帅气斜后掠！
     if (dw > 0.01) {
@@ -941,14 +1121,14 @@
     setRotSmooth(B.rightShoulder, 0, 0, rShldRz, kPose);
     setRotSmooth(B.leftUpperArm,  lUpArmRx, lUpArmRy, lUpArmRz, kPose);
     setRotSmooth(B.rightUpperArm, rUpArmRx, rUpArmRy, rUpArmRz, kPose);
-    setRotSmooth(B.leftLowerArm,  0, lLoArmRy, lLoArmRz, kPose);
-    setRotSmooth(B.rightLowerArm, 0, rLoArmRy, rLoArmRz, kPose);
-    setRotSmooth(B.leftHand,      lHandRx, 0, lHandRz, kPose);
-    setRotSmooth(B.rightHand,     rHandRx, 0, rHandRz, kPose);
+    setRotSmooth(B.leftLowerArm,  lLoArmRx, lLoArmRy, lLoArmRz, kPose);
+    setRotSmooth(B.rightLowerArm, rLoArmRx, rLoArmRy, rLoArmRz, kPose);
+    setRotSmooth(B.leftHand,      lHandRx,  lHandRy,  lHandRz,  kPose);
+    setRotSmooth(B.rightHand,     rHandRx,  rHandRy,  rHandRz,  kPose);
 
-    // 手指自然弯曲度（挥手/欢呼舒展，奔跑/冲刺轻握拳）
-    const fingerCurl = S.waveBlend > 0.3 ? 0.16 : lerp(0.55, 1.25, rw * mw);
-    applyRelaxedFingers(B, fingerCurl);
+    // 手指自然梯度卷曲（待机柔和微蜷 0.85，告别僵硬大摊手！握武器时右手紧握剑柄！）
+    const fingerCurl = S.waveBlend > 0.3 ? 0.18 : lerp(0.86, 1.32, rw * mw);
+    applyRelaxedFingers(B, fingerCurl, holdingWeapon || attackTime > 0);
 
     // 11. 接触阴影缩放 + 眼神微表情 + SpringBone 动态风力
     if (rig.contactShadow) {
@@ -997,11 +1177,29 @@
     }
   }
 
+  function setWeaponDrawn(char, drawn) {
+    const rig = char && char.userData && char.userData.rig;
+    if (!rig || !rig.weaponCtrl) return false;
+    const wc = rig.weaponCtrl;
+    wc.drawn = !!drawn;
+    if (wc.drawn) wc.handAnchor.add(wc.mesh);
+    else wc.backAnchor.add(wc.mesh);
+    return wc.drawn;
+  }
+
+  function getWeaponInfo(char) {
+    const rig = char && char.userData && char.userData.rig;
+    if (!rig || !rig.weaponCtrl) return null;
+    return { drawn: rig.weaponCtrl.drawn, accentHex: rig.weaponCtrl.accentHex, tplKey: rig.tplKey };
+  }
+
   window.ZPYG_CHAR = {
     HERO_KEYS,
     preloadModels,
     createStudentCharacter,
     animateStudent,
+    setWeaponDrawn,
+    getWeaponInfo,
     setWeatherState,
     updateAnimeLighting
   };

@@ -427,11 +427,55 @@
     }
   }
 
+  // 6. 原神元素挥斩 3D 羽化新月光刃特效（随三位主角自动变色：苍穹青 / 霜月紫 / 星辉金！）
+  const slashArcGeo = new THREE.PlaneGeometry(3.2, 3.2);
+  slashArcGeo.rotateX(-Math.PI / 2);
+  const slashArcMat = new THREE.MeshBasicMaterial({
+    map: window.ZPYG_TEX.createWindRingTexture(),
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  });
+  const slashArcMesh = new THREE.Mesh(slashArcGeo, slashArcMat);
+  slashArcMesh.visible = false;
+  scene.add(slashArcMesh);
+  let slashArcLife = 0;
+  let slashArcCombo = 0;
+
+  function triggerSlashArc(px, py, pz, rotY, colorHex, comboIdx) {
+    slashArcMesh.position.set(px, py + 1.05, pz);
+    slashArcMesh.rotation.set(comboIdx % 2 === 0 ? 0.34 : -0.14, rotY - Math.PI * 0.5, comboIdx % 2 === 0 ? -0.32 : 0.16);
+    slashArcMesh.scale.setScalar(0.82);
+    slashArcMat.color.setHex(colorHex || 0x38bdf8);
+    slashArcMat.opacity = 0.88;
+    slashArcMesh.visible = true;
+    slashArcLife = 1.0;
+    slashArcCombo = comboIdx;
+  }
+
+  function updateSlashArc(dt) {
+    if (slashArcLife <= 0) return;
+    slashArcLife = Math.max(0, slashArcLife - dt * 3.4);
+    const dir = (slashArcCombo % 2 === 0) ? -1 : 1;
+    slashArcMesh.rotation.y += dir * dt * 7.2;
+    slashArcMesh.scale.setScalar(0.82 + (1 - slashArcLife) * 0.45);
+    slashArcMat.opacity = slashArcLife * 0.84;
+    if (slashArcLife <= 0) slashArcMesh.visible = false;
+  }
+
   const state = {
     pos: new THREE.Vector3(uvToX(0.357), W.getSurfaceHeight ? W.getSurfaceHeight(uvToX(0.357), uvToZ(0.132), 0) : 0.115, uvToZ(0.132)),
     velX: 0, velZ: 0, velY: 0,
     onGround: true,
     isSwimming: false,
+    weaponDrawn: true,
+    attackTimer: 0,
+    attackCooldown: 0,
+    attackDuration: 0.46,
+    attackCombo: 0,
     curExposure: 1.05,
     curNightFactor: 0.0,
     yaw: Math.PI,
@@ -822,6 +866,52 @@
     document.getElementById('btn-sit')?.classList.toggle('active', state.isSitting);
   }
 
+  function toggleWeapon() {
+    state.weaponDrawn = !state.weaponDrawn;
+    heroes.forEach((h) => {
+      if (window.ZPYG_CHAR && window.ZPYG_CHAR.setWeaponDrawn) {
+        window.ZPYG_CHAR.setWeaponDrawn(h, state.weaponDrawn);
+      }
+    });
+    const btn = document.getElementById('btn-weapon');
+    if (btn) {
+      btn.classList.toggle('active', state.weaponDrawn);
+      btn.textContent = state.weaponDrawn ? '⚔️ 收剑' : '⚔️ 拔剑';
+    }
+    if (state.started) {
+      const wNames = ['苍穹风华·长剑', '霜月流光·太刀', '星辉权杖·法杖'];
+      showBanner(
+        state.weaponDrawn ? `⚔️ 已持握：${wNames[state.heroIndex]}` : `✨ 已浮空背负：${wNames[state.heroIndex]}`,
+        state.weaponDrawn ? '按 X 键或点「⚡ 挥斩」施展元素斩击！' : '角色已切换自然空手待机 · 按 B 键随时拔出武器'
+      );
+    }
+  }
+
+  function triggerAttack() {
+    if (!state.started || state.viewMode === 'drone' || state.isSwimming || state.rollTimer > 0 || state.attackCooldown > 0) return;
+    if (!state.weaponDrawn) toggleWeapon();
+    state.isSitting = false;
+    document.getElementById('btn-sit')?.classList.remove('active');
+    state.waveTimer = 0;
+    state.cheerTimer = 0;
+    state.attackTimer = state.attackDuration;
+    state.attackCooldown = 0.36;
+    const comboIdx = state.attackCombo++;
+    const wInfo = window.ZPYG_CHAR && window.ZPYG_CHAR.getWeaponInfo ? window.ZPYG_CHAR.getWeaponInfo(playerMesh) : null;
+    const colHex = wInfo ? wInfo.accentHex : 0x38bdf8;
+    triggerSlashArc(state.pos.x, state.pos.y, state.pos.z, playerMesh.rotation.y, colHex, comboIdx);
+    trailMat.color.setHex(colHex);
+    for (let k = 0; k < 14; k++) {
+      const a = playerMesh.rotation.y + (Math.random() - 0.5) * 1.8;
+      const spd = 2.4 + Math.random() * 2.2;
+      spawnTrailParticle(
+        state.pos.x + Math.sin(a) * 0.9, state.pos.y + 0.95 + (Math.random() - 0.5) * 0.4, state.pos.z + Math.cos(a) * 0.9,
+        Math.sin(a) * spd, 0.4 + Math.random() * 0.9, Math.cos(a) * spd
+      );
+    }
+    if (window.ZPYG_AUDIO && window.ZPYG_AUDIO.playDashWhoosh) window.ZPYG_AUDIO.playDashWhoosh(false);
+  }
+
   function toggleSlowWalk() {
     state.slowWalk = !state.slowWalk;
     document.getElementById('btn-walk')?.classList.toggle('active', state.slowWalk);
@@ -922,6 +1012,8 @@
     else if (e.code === 'KeyR') triggerCheer();
     else if (e.code === 'KeyF') toggleSit();
     else if (e.code === 'KeyZ') toggleSlowWalk();
+    else if (e.code === 'KeyB' && !wasDown) toggleWeapon();
+    else if (e.code === 'KeyX' && !wasDown) triggerAttack();
     else if (e.code === 'KeyQ' && state.viewMode !== 'drone' && !wasDown) triggerRoll();
     else if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && state.viewMode !== 'drone' && !wasDown) triggerDash();
     else if (e.code === 'KeyH') togglePhotoMode();
@@ -1221,6 +1313,9 @@
     if (state.dashCooldown > 0) state.dashCooldown = Math.max(0, state.dashCooldown - dt);
     if (state.rollTimer > 0) state.rollTimer = Math.max(0, state.rollTimer - dt);
     if (state.rollCooldown > 0) state.rollCooldown = Math.max(0, state.rollCooldown - dt);
+    if (state.attackTimer > 0) state.attackTimer = Math.max(0, state.attackTimer - dt);
+    if (state.attackCooldown > 0) state.attackCooldown = Math.max(0, state.attackCooldown - dt);
+    updateSlashArc(dt);
 
     // ===== CINEMATIC LIVE 3D HOMEPAGE STAGE (Right side frames Anime Hero + 360° Interactive Turntable!) =====
     if (!state.started) {
@@ -1418,6 +1513,7 @@
         onGround: state.onGround, velY: state.velY, turnRate, elapsed,
         waveTime: state.waveTimer, cheerTime: state.cheerTimer,
         dashTime: state.dashTimer, rollTime: state.rollTimer, rollDuration: state.rollDuration,
+        attackTime: state.attackTimer, attackDuration: state.attackDuration, attackCombo: state.attackCombo,
         isSitting: state.isSitting, isSwimming: state.isSwimming
       });
       const emitRibbon = !state.isSwimming && ((running && horizSpeed > 7.2) || state.dashTimer > 0 || state.rollTimer > 0);
@@ -1502,6 +1598,8 @@
   window.triggerCheer = triggerCheer;
   window.toggleSit = toggleSit;
   window.toggleSlowWalk = toggleSlowWalk;
+  window.toggleWeapon = toggleWeapon;
+  window.triggerAttack = triggerAttack;
   window.homeWeather = homeWeather;
   window.homeSetView = homeSetView;
   window.homeSetSpawn = homeSetSpawn;
@@ -1522,7 +1620,7 @@
   window.captureSnapshot = captureSnapshot;
   window.toggleCheckInPanel = toggleCheckInPanel;
   window.resetLockHelp = resetLockHelp;
-  window.ZPYG = { scene, camera, renderer, state, landmarks, checkInBeacons, setViewMode, setTimeMode, applyTimeOfDay, setWeatherMode, toggleWeatherMode, cycleWeatherMode, toggleSnow, setSnowEnabled, selectHero, swapHero, triggerDash, triggerRoll, triggerWave, triggerCheer, toggleSit, toggleSlowWalk, openHome, toggleSatellite, togglePhotoMode, teleportTo, startExplore };
+  window.ZPYG = { scene, camera, renderer, state, landmarks, checkInBeacons, setViewMode, setTimeMode, applyTimeOfDay, setWeatherMode, toggleWeatherMode, cycleWeatherMode, toggleSnow, setSnowEnabled, selectHero, swapHero, triggerDash, triggerRoll, triggerWave, triggerCheer, toggleSit, toggleSlowWalk, toggleWeapon, triggerAttack, openHome, toggleSatellite, togglePhotoMode, teleportTo, startExplore };
 
   animate();
 })();
