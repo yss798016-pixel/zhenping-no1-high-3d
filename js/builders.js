@@ -131,10 +131,13 @@
              vec2 _triUv = (_an.x > _an.z) ? vTriWorldPos.zy : vTriWorldPos.xy;
              if (_an.y > 0.72) _triUv = vTriWorldPos.xz;
              vec4 sampledDiffuseColor = texture2D(map, _triUv * ${tileScale.toFixed(4)});
-             // 建筑底部微湿沉稳渐变 + 细微世界空间色调起伏（告别塑料纯色重复感！）
+             // 无限放大不发糊的程序化超细微石材颗粒肌理（近贴墙面依然刀锋锐利！）
+             float _micro1 = sin(vTriWorldPos.x * 58.0 + vTriWorldPos.z * 62.0) * sin(vTriWorldPos.y * 64.0);
+             float _micro2 = sin(vTriWorldPos.x * 145.0 - vTriWorldPos.y * 138.0 + vTriWorldPos.z * 142.0);
+             float _microGrain = 1.0 + (_micro1 * 0.032 + _micro2 * 0.022);
              float _baseDamp = mix(0.84, 1.0, smoothstep(0.0, 2.4, vTriWorldPos.y));
-             float _macroVar = 0.95 + 0.08 * sin(vTriWorldPos.x * 0.18 + vTriWorldPos.z * 0.14) * cos(vTriWorldPos.y * 0.25);
-             sampledDiffuseColor.rgb *= _baseDamp * _macroVar;
+             float _macroVar = 0.96 + 0.06 * sin(vTriWorldPos.x * 0.18 + vTriWorldPos.z * 0.14) * cos(vTriWorldPos.y * 0.25);
+             sampledDiffuseColor.rgb *= _baseDamp * _macroVar * _microGrain;
              diffuseColor *= sampledDiffuseColor;
            #endif`
         );
@@ -496,16 +499,20 @@
     // 4. 1K ULTRA-HD GRASS PBR + SNOW BLANKET + GRANITE PAVERS & Z-FIGHT-FREE ROADS
     // ---------------------------------------------------------------------
     const grassBundle = T.createGrassBundle();
+    ['map', 'normalMap', 'roughnessMap'].forEach((k) => {
+      if (grassBundle[k]) grassBundle[k].repeat.set(220, 180);
+    });
+    const baseGrassMat = new THREE.MeshStandardMaterial({
+      map: grassBundle.map,
+      normalMap: grassBundle.normalMap,
+      normalScale: new THREE.Vector2(1.45, 1.45),
+      roughnessMap: grassBundle.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.0
+    });
     const baseGround = new THREE.Mesh(
       new THREE.PlaneGeometry(WORLD_W * 3.4, WORLD_H * 3.4),
-      new THREE.MeshStandardMaterial({
-        map: grassBundle.map,
-        normalMap: grassBundle.normalMap,
-        normalScale: new THREE.Vector2(0.85, 0.85),
-        roughnessMap: grassBundle.roughnessMap,
-        roughness: 1.0,
-        metalness: 0.0
-      })
+      baseGrassMat
     );
     baseGround.rotation.x = -Math.PI / 2; baseGround.receiveShadow = true; scene.add(baseGround);
 
@@ -543,14 +550,40 @@
       return mat;
     }
 
+    // 为地砖与草地注入无限细节高频微颗粒着色器（脚下近看砖面与草叶绝不模糊！）
+    function attachMicroGroundDetail(mat, grainAmp = 0.048, freq = 42.0) {
+      mat.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <common>',
+          `#include <common>\nvarying vec3 vGndWPos;`
+        );
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>\nvGndWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <common>',
+          `#include <common>\nvarying vec3 vGndWPos;`
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+           float _g1 = sin(vGndWPos.x * ${freq.toFixed(1)} + vGndWPos.z * ${(freq * 1.07).toFixed(1)}) * cos(vGndWPos.z * ${(freq * 0.93).toFixed(1)});
+           float _g2 = sin(vGndWPos.x * ${(freq * 2.6).toFixed(1)} - vGndWPos.z * ${(freq * 2.4).toFixed(1)});
+           diffuseColor.rgb *= (1.0 + (_g1 * 0.6 + _g2 * 0.4) * ${grainAmp.toFixed(3)});`
+        );
+      };
+      return mat;
+    }
+
     function makeTiledMat(bundle, w, d, tileSize = 14, rough = 0.82) {
       const m = new THREE.MeshStandardMaterial({
-        map: bundle.map.clone(), normalMap: bundle.normalMap.clone(), normalScale: new THREE.Vector2(1.0, 1.0),
+        map: bundle.map.clone(), normalMap: bundle.normalMap.clone(), normalScale: new THREE.Vector2(1.45, 1.45),
         roughness: rough, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
       });
       m.map.needsUpdate = true; m.map.repeat.set(Math.max(1, w / tileSize), Math.max(1, d / tileSize));
       m.normalMap.needsUpdate = true; m.normalMap.repeat.set(Math.max(1, w / tileSize), Math.max(1, d / tileSize));
-      return registerWetMat(m, rough);
+      return attachMicroGroundDetail(registerWetMat(m, rough), 0.042, 46.0);
     }
 
     function addPatch(u1, v1, u2, v2, matFactoryOrMat, y = 0.10, isGroundOverlay = true, recordPaved = true) {
@@ -591,9 +624,9 @@
       addPatch(0.445 + i * 0.007, 0.912, 0.449 + i * 0.007, 0.952, laneLineMat, 0.165, true, false);
     }
 
-    const paverNorthGranite = (w, d) => makeTiledMat(northGraniteBundle, w, d, 11, 0.76);
-    const paverCampusBrick = (w, d) => makeTiledMat(campusBrickBundle, w, d, 14, 0.85);
-    const paverSouthConcrete = (w, d) => makeTiledMat(southConcreteBundle, w, d, 16, 0.82);
+    const paverNorthGranite = (w, d) => makeTiledMat(northGraniteBundle, w, d, 5.8, 0.74);
+    const paverCampusBrick = (w, d) => makeTiledMat(campusBrickBundle, w, d, 6.8, 0.84);
+    const paverSouthConcrete = (w, d) => makeTiledMat(southConcreteBundle, w, d, 7.6, 0.80);
 
     addPatch(0.285, 0.097, 0.422, 0.210, paverNorthGranite, 0.115);
     addPatch(0.220, 0.210, 0.468, 0.295, paverNorthGranite, 0.11);

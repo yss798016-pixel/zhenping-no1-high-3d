@@ -8,7 +8,7 @@
   const container = document.getElementById('canvas-container');
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x8ec5ed);
-  scene.fog = new THREE.FogExp2(0xc7e3f7, 0.00078);
+  scene.fog = new THREE.FogExp2(0xc7e3f7, 0.00024);
 
   const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 2500);
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -598,7 +598,7 @@
 
     scene.background.copy(midC);
     scene.fog.color.copy(fogC);
-    scene.fog.density = 0.00078 + nightF * 0.00042 + sf * 0.00145 + rf * 0.0011 + stf * 0.00165;
+    scene.fog.density = 0.00024 + nightF * 0.00038 + sf * 0.00145 + rf * 0.0011 + stf * 0.00165;
     sunLight.color.copy(sunC); sunLight.intensity = sunInt;
     fillLight.position.set(-sunX, Math.max(90, sunY * 0.72), -sunZ);
     fillLight.intensity = 0.36 * (1 - nightF * 0.55) + sf * 0.14 + lf * 0.85;
